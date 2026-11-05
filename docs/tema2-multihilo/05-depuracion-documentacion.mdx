@@ -5,13 +5,15 @@ title: Depuración y Documentación de Aplicaciones Multihilo
 
 # Depuración y Documentación de Aplicaciones Multihilo
 
-La depuración de aplicaciones multihilo presenta desafíos únicos debido a la naturaleza no determinista de la ejecución concurrente. En esta sección exploraremos técnicas, herramientas y mejores prácticas para depurar y documentar código multihilo efectivamente.
+La depuración de aplicaciones multihilo presenta desafíos únicos debido a la naturaleza no determinista de la ejecución concurrente. En un programa secuencial, si repetimos los mismos pasos obtenemos el mismo error; aquí no. En esta sección exploraremos técnicas, herramientas y mejores prácticas para depurar y documentar código multihilo efectivamente.
 
 ## Desafíos de la depuración multihilo
 
 ### 1. No determinismo
 
-El orden de ejecución de los hilos puede variar en cada ejecución, haciendo que los errores sean difíciles de reproducir:
+El orden de ejecución de los hilos puede variar en cada ejecución, haciendo que los errores sean difíciles de reproducir. Es la situación típica en la que el programa falla en producción una vez a la semana y, cuando intentas reproducir el fallo en tu ordenador, siempre funciona.
+
+En este ejemplo, si ambos hilos leen `sharedValue` antes de que el otro escriba, el resultado será 1. Si uno lee después de que el otro haya escrito, será 2.
 
 ```kotlin
 var sharedValue = 0
@@ -31,7 +33,9 @@ fun problematicCode() {
 
 ### 2. Heisenbugs
 
-Errores que desaparecen o cambian cuando intentamos observarlos (añadiendo logs, breakpoints, etc.):
+Errores que desaparecen o cambian cuando intentamos observarlos (añadiendo logs, breakpoints, etc.). Toman el nombre del físico Heisenberg, por la idea de que observar algo lo altera.
+
+La causa es que añadir un `println()` o parar en un breakpoint cambia los tiempos y la sincronización del programa, y con ello el orden en que se intercalan los hilos. Por tanto, que un error desaparezca al añadir un log no significa que esté arreglado, sino que está oculto.
 
 ```kotlin
 // El bug puede desaparecer al añadir println()
@@ -49,13 +53,22 @@ fun heisenBug() {
 
 ### 3. Problemas de timing
 
-Errores que solo aparecen bajo condiciones específicas de carga o temporización.
+Errores que solo aparecen bajo condiciones específicas de carga o temporización. Por ejemplo, una aplicación que funciona con 5 usuarios de prueba y falla con 500, porque solo entonces hay hilos que coinciden en la misma sección de código.
 
 ## Técnicas de depuración
 
+Ninguna técnica sirve para todo. Esta tabla orienta sobre cuál usar según el síntoma:
+
+| Síntoma | Qué probar primero |
+|---------|-------------------|
+| El programa da resultados incorrectos de vez en cuando | Logging y tests de estrés |
+| El programa se queda parado sin consumir CPU | Volcado de hilos (*thread dump*), para ver si hay un interbloqueo |
+| El error solo aparece en uno de muchos hilos | Punto de interrupción condicional |
+| Necesito más información en ciertas ejecuciones | Instrumentación que se pueda activar y desactivar |
+
 ### 1. Logging estructurado
 
-Implementar un sistema de logging robusto es fundamental:
+Implementar un sistema de logging robusto es fundamental. Con varios hilos, el log es a menudo la mejor forma de reconstruir qué ha pasado sin alterar demasiado la ejecución, pero solo es útil si cada línea indica **qué hilo** la ha escrito y **cuándo**. Si no, tendremos una mezcla de mensajes imposible de interpretar. Por eso, esta clase añade a cada mensaje la hora, el identificador y el nombre del hilo.
 
 ```kotlin
 import java.time.LocalDateTime
@@ -115,7 +128,9 @@ fun main() {
 
 ### 2. Thread dumps y análisis de estado
 
-Capturar el estado de todos los hilos en un momento dado:
+Un **thread dump** (volcado de hilos) es una "foto" del estado de todos los hilos en un momento dado: en qué estado está cada uno y qué línea de código está ejecutando.
+
+Es la herramienta a la que recurrir cuando la aplicación se queda colgada. El log no ayuda, porque si el programa está parado no escribe nada, pero el volcado muestra exactamente dónde está esperando cada hilo. Varios hilos en estado `BLOCKED` en la misma línea indican, por ejemplo, un cuello de botella o un posible interbloqueo.
 
 ```kotlin
 fun printThreadDump() {
@@ -146,7 +161,7 @@ fun debuggableCode() {
 
 ### 3. Puntos de interrupción condicionales
 
-Los IDEs modernos permiten breakpoints condicionales específicos para hilos:
+Un breakpoint normal detiene a todos los hilos que pasan por él, lo que resulta poco práctico si son decenas y solo nos interesa uno. Además, si detiene todo el programa, cambia por completo el orden de ejecución. Los IDEs modernos permiten breakpoints condicionales específicos para hilos, que solo se activan si se cumple una condición, como que el hilo tenga un nombre determinado. Es otro motivo para ponerles nombres a los hilos.
 
 ```kotlin
 fun conditionalBreakpoint() {
@@ -171,7 +186,9 @@ fun conditionalBreakpoint() {
 
 ### 4. Instrumentación de código
 
-Añadir código específico para depuración que puede activarse/desactivarse:
+Consiste en añadir código específico para depuración que puede activarse/desactivarse. Así, los mensajes se pueden dejar en el código y activarlos solo cuando hacen falta, sin tener que estar añadiéndolos y quitándolos cada vez que aparece un problema, por ejemplo, para investigar un fallo en un entorno de pruebas.
+
+Los mensajes se pasan como lambdas para que, si la depuración está desactivada, ni siquiera se construya el texto. En el ejemplo se activa con una propiedad del sistema al lanzar la aplicación (`-Ddebug.enabled=true`).
 
 ```kotlin
 object DebugConfig {
@@ -203,10 +220,13 @@ fun example() {
 
 ### 5. Detección de condiciones de carrera
 
-Herramientas como ThreadSanitizer o técnicas manuales:
+Las condiciones de carrera no producen ningún error por sí mismas: solo vemos sus consecuencias, a menudo mucho después. Para detectarlas, se puede recurrir a herramientas como ThreadSanitizer, muy utilizada en lenguajes como C/C++, o a técnicas manuales.
+
+El siguiente ejemplo es una técnica manual: registra cada acceso a un recurso y avisa si dos hilos distintos escriben casi al mismo tiempo. Solo es una pista para saber dónde mirar, no una prueba: que dos escrituras estén cerca no implica que haya un error, y que estén lejos no garantiza que no lo haya. Normalmente, solo se utilizaría para investigar un recurso concreto del que sospechemos. Como la propia herramienta se usa desde varios hilos, también tiene que ser thread-safe: por eso guarda los accesos en una `CopyOnWriteArrayList` y no en una lista normal.
 
 ```kotlin
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 class AccessTracker {
     private val accesses = ConcurrentHashMap<String, MutableList<AccessInfo>>()
@@ -233,7 +253,7 @@ class AccessTracker {
             stackTrace = stack
         )
         
-        accesses.computeIfAbsent(resource) { mutableListOf() }.add(info)
+        accesses.computeIfAbsent(resource) { CopyOnWriteArrayList() }.add(info)
     }
     
     fun detectRaceConditions(resource: String): List<String> {
@@ -270,6 +290,8 @@ fun monitoredUpdate() {
 
 ## Herramientas de depuración
 
+Las técnicas anteriores requieren modificar el código. Las siguientes herramientas permiten observar una aplicación desde fuera, lo que resulta muy útil cuando el problema aparece en un programa que ya está en marcha y no queremos reiniciarlo, porque el error podría no volver a aparecer.
+
 :::tip Volcado de hilos desde la terminal
 No hace falta modificar el código para obtener un volcado de hilos: con las herramientas del JDK podemos obtenerlo de cualquier JVM en ejecución.
 
@@ -283,7 +305,7 @@ Si hay un interbloqueo, la salida termina con un apartado `Found one Java-level 
 
 ### 1. VisualVM
 
-Herramienta para monitorizar aplicaciones Java/Kotlin:
+Herramienta gráfica para monitorizar aplicaciones Java/Kotlin. Es la opción más cómoda para hacerse una idea general: por ejemplo, si una aplicación va lenta, permite ver si los hilos están trabajando o pasan el tiempo esperando.
 
 - Monitoreo de CPU y memoria en tiempo real
 - Análisis de thread dumps
@@ -312,7 +334,7 @@ fun monitorableApp() {
 
 ### 2. JConsole
 
-Herramienta JMX para monitorizar aplicaciones:
+Herramienta JMX para monitorizar aplicaciones, incluida en el JDK. JMX es el mecanismo con el que la JVM expone información sobre su propio funcionamiento. Esa misma información también se puede consultar desde nuestro código, como se muestra en el ejemplo. Podría servir, por ejemplo, para que un servidor compruebe cada cierto tiempo si tiene hilos en interbloqueo y lo registre en su log.
 
 ```kotlin
 import java.lang.management.ManagementFactory
@@ -338,6 +360,11 @@ fun printThreadInfo() {
 ```
 
 ### 3. Assertions y validaciones
+
+Las comprobaciones dentro del código hacen que un error salte en el momento en que se produce, y no mucho después, cuando sus efectos ya son difíciles de relacionar con la causa. Se usan para dos cosas distintas, como se ve en el ejemplo:
+
+- `assert` comprueba algo que debería ser siempre cierto si nuestro código es correcto, como tener el lock en ese punto. Solo se comprueba si se lanza la JVM con la opción `-ea`, lo que se suele hacer durante el desarrollo.
+- `require` comprueba que quien llama nos ha pasado datos válidos, y está siempre activo.
 
 ```kotlin
 class ThreadSafeContainer<T> {
@@ -368,7 +395,13 @@ class ThreadSafeContainer<T> {
 
 ## Estrategias de testing para código multihilo
 
+Probar código concurrente es distinto: **que un test pase no demuestra que el código sea correcto**, porque quizás no se ha dado la intercalación que provoca el error. Por eso, lo que se intenta en estas estrategias es que aumente la probabilidad de que los errores aparezcan.
+
 ### 1. Tests de estrés
+
+Consisten en poner muchos hilos a trabajar sobre el mismo dato para provocar conflictos que con pocos hilos casi nunca se darían. Al final se comprueba un resultado conocido: en este ejemplo, si se perdiera algún incremento, el total no coincidiría.
+
+Aquí se usa un `CountDownLatch` para esperar a que todos los hilos terminen, aunque también podría hacerse con `join()`.
 
 ```kotlin
 import org.junit.jupiter.api.Test
@@ -404,16 +437,20 @@ class ThreadSafeCounterTest {
 
 ### 2. Tests con timeouts
 
+Un interbloqueo no da ningún error: simplemente, el programa no termina. La idea de este tipo de test es establecer un tiempo máximo, de forma que si el código tarda mucho más de lo esperado, el test falle.
+
+En el ejemplo, ambos hilos adquieren los locks en el mismo orden, de modo que termina sin problemas. Se usa `assertTimeoutPreemptively` porque ejecuta el bloque aparte y lo aborta al cumplirse el plazo. La alternativa `assertTimeout` espera a que el bloque termine para comprobar cuánto ha tardado, de modo que, si hubiera un interbloqueo real, el test se quedaría colgado en lugar de fallar.
+
 ```kotlin
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertTimeout
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.time.Duration
 
 class DeadlockTest {
     
     @Test
     fun `should not deadlock`() {
-        assertTimeout(Duration.ofSeconds(5)) {
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
             val lock1 = Any()
             val lock2 = Any()
             
@@ -445,6 +482,10 @@ class DeadlockTest {
 ```
 
 ### 3. Property-based testing
+
+En lugar de comprobar un caso concreto, se comprueban **propiedades que deben cumplirse siempre**, sea cual sea el orden en que se intercalen los hilos. Esas propiedades se llaman *invariantes*. En este ejemplo no sabemos en qué orden se añadirán los elementos, y no importa: lo que debe cumplirse siempre es que haya 100 elementos y que cada identificador aparezca 10 veces.
+
+Como cada ejecución puede intercalar los hilos de forma distinta, se repite el test con `@RepeatedTest`, y así aumenta la probabilidad de encontrar una intercalación que falle.
 
 ```kotlin
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -480,7 +521,11 @@ class ConcurrentPropertyTest {
 
 ## Documentación de código multihilo
 
+En el código concurrente, gran parte de las reglas no se ven al leerlo: qué lock protege qué dato, en qué orden hay que adquirirlos, si un método se puede bloquear... Una persona que no las conozca puede romperlas con un cambio aparentemente inofensivo, y el error tardará en aparecer. Por eso, documentarlas es parte del propio diseño.
+
 ### 1. Documentar políticas de threading
+
+Quien usa una clase debe poder saber, sin leer su implementación, si puede llamarla desde varios hilos y qué protección necesita. El orden de adquisición de los locks es especialmente importante porque, como vimos, es lo que evita los interbloqueos.
 
 ```kotlin
 /**
@@ -527,6 +572,8 @@ class OrderService(private val maxConcurrentOrders: Int = 10) {
 
 ### 2. Documentar invariantes y precondiciones
 
+Los **invariantes** son las condiciones que deben cumplirse siempre que ningún hilo tenga el lock, y las **precondiciones** las que deben cumplirse para llamar a un método. Dejarlos por escrito indica qué debe proteger cada sección crítica: en este buffer, `size` e índices deben cambiar juntos, por lo que hay que protegerlos con el mismo lock. También conviene indicar en qué casos se bloquea un método, porque quien lo llama debe saber si puede quedarse esperando.
+
 ```kotlin
 /**
  * Buffer circular thread-safe con capacidad fija.
@@ -534,7 +581,7 @@ class OrderService(private val maxConcurrentOrders: Int = 10) {
  * **Invariantes:**
  * - size siempre está entre 0 y capacity
  * - readIndex y writeIndex están siempre entre 0 y capacity-1
- * - size == (writeIndex - readIndex + capacity) % capacity
+ * - writeIndex == (readIndex + size) % capacity
  * 
  * **Condiciones de bloqueo:**
  * - put() se bloquea cuando el buffer está lleno
@@ -574,6 +621,8 @@ class CircularBuffer<T>(private val capacity: Int) {
 
 ### 3. Diagramas de sincronización
 
+Cuando intervienen varios tipos de hilos, un diagrama permite ver de un vistazo qué hilos hay y cómo se relacionan, algo que cuesta deducir leyendo el código repartido entre varias clases.
+
 ```kotlin
 /**
  * Patrón productor-consumidor con queue compartida.
@@ -604,6 +653,8 @@ class ProducerConsumerQueue<T>(capacity: Int) {
 ```
 
 ### 4. Ejemplos de uso seguro
+
+Una clase thread-safe se puede seguir usando mal si se combinan varias de sus operaciones. Mostrar el uso correcto junto al incorrecto evita este tipo de errores. En este ejemplo, cada llamada a `contains` y a `put` es segura, pero entre ambas otro hilo puede añadir la misma clave: es la misma situación de "comprobar y actuar" que hemos visto en el apartado de sincronización.
 
 ```kotlin
 /**
@@ -661,6 +712,8 @@ Antes de desplegar código multihilo, verifica:
 
 ### 1. Minimizar la sección crítica
 
+Mientras un hilo tiene el lock, todos los que lo necesiten están parados. Si dentro del lock se hace algo lento, como una consulta a la red, en la práctica los hilos trabajan de uno en uno. Por eso, conviene dejar fuera todo lo que no acceda al dato compartido.
+
 ```kotlin
 // ❌ Malo: lock innecesariamente largo
 fun badExample() {
@@ -683,6 +736,8 @@ fun goodExample() {
 
 ### 2. Usar abstracciones de alto nivel
 
+Cuanto menos código de sincronización escribamos nosotros, menos posibilidades habrá de equivocarnos. Las clases de alto nivel ya resuelven la gestión de los hilos y están muy probadas. Además, en este ejemplo el pool puede reutilizar sus hilos, mientras que en el primer caso se crean y se destruyen.
+
 ```kotlin
 // ❌ Complejidad innecesaria
 val threads = mutableListOf<Thread>()
@@ -701,6 +756,8 @@ executor.awaitTermination(1, TimeUnit.MINUTES)
 ```
 
 ### 3. Documentar asunciones sobre threading
+
+Con solo ver la declaración de una clase no se puede saber si es thread-safe. Indicarlo también cuando **no** lo es evita que alguien la comparta entre hilos dando por hecho que puede hacerlo.
 
 ```kotlin
 /**

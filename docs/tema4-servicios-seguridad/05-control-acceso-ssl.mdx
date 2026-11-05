@@ -16,9 +16,17 @@ Es fundamental distinguir entre estos dos conceptos:
 - **Autorización (Authorization):** Verificar si el usuario autenticado tiene permiso para realizar una acción. (¿Qué puedes hacer?).
     - Métodos: Listas de Control de Acceso (ACL), Roles (RBAC).
 
+En un hotel, enseñar el DNI en recepción es la **autenticación**: demuestras quién eres. La tarjeta que te dan solo abre tu habitación y el gimnasio, y eso es la **autorización**: lo que te está permitido hacer. El orden siempre es el mismo: primero se comprueba quién eres y después qué puedes hacer. También se refleja en los códigos HTTP: `401` significa que no se sabe quién eres y `403`, que se sabe, pero no tienes permiso.
+
+Los métodos de autenticación se pueden combinar: una contraseña es algo que sabes y un token 2FA (verificación en dos pasos) es algo que tienes, como un código en el móvil. Así, aunque roben la contraseña, no se puede entrar sin el otro factor. Por su parte, una **ACL** indica para un recurso concreto quién puede acceder, como los permisos que se dan sobre un documento compartido, mientras que los **roles** son más adecuados para gestionar los permisos de toda una organización.
+
 ### Gestión de Usuarios Basada en Roles (RBAC)
 
 En lugar de asignar permisos a cada usuario individualmente, creamos "Roles" (ej. Administrador, Editor, Lector) y asignamos usuarios a esos roles.
+
+Imagina una empresa con 500 empleados. Cuando se incorpora alguien al departamento de ventas, basta con asignarle el rol "Ventas", y no hay que recordar uno a uno los 30 permisos que necesita. Si cambia de puesto, se le cambia el rol. Además, resulta sencillo saber quién puede hacer qué.
+
+En el ejemplo, la comprobación está dentro del propio servicio. Debe hacerse siempre en el servidor: ocultar un botón en la aplicación del cliente no protege nada, porque un atacante puede enviar la petición directamente. Además, si no se cumple el permiso, se deniega el acceso.
 
 ```kotlin
 enum class Rol { ADMIN, USER, GUEST }
@@ -43,7 +51,18 @@ Hasta ahora, nuestros sockets TCP enviaban datos en texto plano. Cualquiera con 
 TLS proporciona:
 1.  **Encriptación:** Nadie puede leer los datos.
 2.  **Integridad:** Nadie puede modificar los datos en tránsito.
-3.  **Autenticación:** Garantiza que nos conectamos al servidor real (mediante certificados).
+3.  **Autenticación:** Permite comprobar que nos conectamos al servidor real (mediante certificados).
+
+De nada serviría cifrar la comunicación si estuviéramos hablando con un impostor. Por ejemplo, en una wifi pública, alguien podría hacerse pasar por el servidor de tu banco. Aquí entra en juego el **certificado digital**, que funciona como un DNI: asocia una identidad (como un nombre de dominio) con una clave pública, y lo firma una **autoridad de certificación** (CA) de confianza, igual que la policía respalda el DNI. Un certificado **autofirmado** no lo respalda nadie: es como un carné que uno se hace a sí mismo. Sirve para pruebas, en las que sabemos con certeza de quién es.
+
+Los dos almacenes que aparecen a continuación se confunden a menudo:
+
+| Almacén | Qué contiene | Quién lo usa | En la comparación |
+|---------|-------------|--------------|-------------------|
+| **Keystore** | Mi certificado **y mi clave privada** | El servidor, para demostrar quién es | Mi DNI |
+| **Truststore** | Certificados de otros en los que confío, sin claves privadas | El cliente, para decidir en quién confiar | La lista de autoridades cuyo DNI acepto |
+
+Un punto importante de este apartado es lo poco que cambia el código: una vez creado el socket, se lee y se escribe con los mismos flujos que en el Tema 3, y el cifrado es transparente para nosotros. Solo cambia la forma de crear el socket. Por eso, todo lo aprendido sobre servidores concurrentes también se aplica aquí.
 
 ### Creación de un Servidor SSL en Kotlin
 
@@ -104,6 +123,12 @@ fun main() {
 
 El cliente debe confiar en el certificado del servidor. Si es un certificado oficial (como el de Google), Java confía automáticamente. Si es autofirmado (como el nuestro), debemos importarlo en el TrustStore del cliente o configurarlo explícitamente.
 
+Es decir, Java incluye de serie una lista de autoridades de confianza, igual que un navegador. Nuestro certificado no está firmado por ninguna de ellas, de modo que, sin el truststore del ejemplo, la conexión falla con una `SSLHandshakeException`. Es precisamente lo que debe ocurrir, ya que un cliente no debe conectarse a un servidor que no puede verificar.
+
+:::warning Comprobar el nombre del servidor
+Por defecto, un `SSLSocket` comprueba que el certificado sea de confianza, pero no que corresponda al servidor al que nos conectamos. En este ejemplo no es un problema, porque el truststore solo contiene un certificado. Si se confía en las autoridades oficiales, un atacante con un certificado válido para otro dominio podría suplantar al servidor. Para evitarlo, hay que activar la comprobación con `endpointIdentificationAlgorithm = "HTTPS"` en los `sslParameters` del socket. Clientes como `HttpClient` ya la realizan automáticamente.
+:::
+
 ```kotlin
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -137,6 +162,10 @@ fun main() {
 ## Almacenamiento Seguro de Datos
 
 Cuando guardamos información sensible en disco (ficheros, bases de datos locales), también debemos protegerla (Data at Rest).
+
+TLS solo protege los datos mientras viajan por la red: cuando llegan al destino, ya están descifrados. Si alguien roba un portátil o copia una base de datos, TLS no sirve de nada. Por eso, se distingue entre proteger los datos **en tránsito** (TLS) y **en reposo** (cifrado de ficheros), y un sistema seguro suele necesitar ambos.
+
+El problema principal es dónde guardar la clave: si se deja junto a los datos cifrados, es como dejar la llave pegada a la caja fuerte. Por eso, se guarda en otro lugar protegido, como el Android Keystore.
 
 - **Encriptación de Archivos:** Usar `CipherOutputStream` para escribir datos cifrados en disco.
 - **Claves en Android:** En Android, no hay que guardar tokens o claves en `SharedPreferences` o `DataStore` en claro. Las claves criptográficas se generan y guardan en el **Android Keystore** (respaldado por hardware en la mayoría de dispositivos, de donde la clave privada no se puede extraer), y con ellas se cifran los datos antes de guardarlos. La librería `EncryptedSharedPreferences` (`androidx.security:security-crypto`), que se usaba para esto, está **obsoleta** desde 2025; como alternativa se puede usar el Android Keystore directamente o la librería **Tink** de Google.

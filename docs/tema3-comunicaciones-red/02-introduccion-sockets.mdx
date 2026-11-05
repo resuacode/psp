@@ -11,15 +11,17 @@ La comunicación en red es un pilar fundamental en el desarrollo de software mod
 
 La necesidad de comunicar procesos a través de una red surge en múltiples escenarios:
 
-- **Sistemas Distribuidos:** Aplicaciones divididas en componentes que se ejecutan en diferentes máquinas para mejorar el rendimiento y la escalabilidad.
-- **Acceso a Recursos Remotos:** Aplicaciones que necesitan acceder a bases de datos, sistemas de archivos o servicios alojados en servidores remotos.
+- **Sistemas Distribuidos:** Aplicaciones divididas en componentes que se ejecutan en diferentes máquinas para mejorar el rendimiento y la escalabilidad. Por ejemplo, una tienda online que separa el catálogo, los pagos y los envíos.
+- **Acceso a Recursos Remotos:** Aplicaciones que necesitan acceder a bases de datos, sistemas de archivos o servicios alojados en servidores remotos. Por ejemplo, la aplicación de un banco no guarda tu saldo en el móvil, sino que se lo pide a un servidor.
 - **Comunicación Interpersonal:** Aplicaciones de mensajería, correo electrónico, videoconferencia y redes sociales.
-- **Internet de las Cosas (IoT):** Dispositivos sensores y actuadores que envían datos a servidores centrales para su procesamiento.
+- **Internet de las Cosas (IoT):** Dispositivos sensores y actuadores que envían datos a servidores centrales para su procesamiento. Por ejemplo, un termostato que envía la temperatura cada minuto.
 - **Juegos Multijugador:** Sincronización del estado del juego entre múltiples jugadores conectados simultáneamente.
+
+Como veremos, cada escenario tiene necesidades distintas. En un mensaje de chat no se puede perder ni una letra, mientras que en una videollamada es preferible perder un fotograma a que la imagen se retrase. Esa diferencia determinará qué tipo de comunicación elegimos.
 
 ## Arquitectura Cliente-Servidor
 
-El modelo más común para la comunicación en red es la arquitectura **Cliente-Servidor**. En este modelo, los roles están claramente definidos:
+El modelo más común para la comunicación en red es la arquitectura **Cliente-Servidor**. Funciona como un restaurante: el servidor es la cocina, que está abierta esperando pedidos, y los clientes son quienes deciden cuándo pedir algo. En este modelo, los roles están claramente definidos:
 
 ### El Servidor
 Es el proceso que ofrece un servicio y espera pasivamente a que lleguen peticiones.
@@ -33,27 +35,42 @@ Es el proceso que inicia la comunicación solicitando un servicio.
 - **Funciones:** Envía una solicitud al servidor y espera la respuesta para procesarla y presentarla al usuario.
 - **Ejemplo:** Un navegador web (Chrome, Firefox) solicitando una página web.
 
+Este reparto explica por qué se arranca primero el servidor: si un cliente intenta conectarse y nadie escucha en ese puerto, la conexión falla. También explica por qué el cliente debe conocer la dirección del servidor, y no al revés: es el cliente quien da el primer paso y el servidor averigua su dirección cuando se conecta.
+
+Este modelo encaja cuando los datos o el servicio deben estar en un único lugar controlado, como las cuentas de un banco. El inconveniente es que, si el servidor se cae, ningún cliente puede trabajar, y por eso debe poder atender a muchos a la vez.
+
 :::info Peer-to-Peer (P2P)
-Aunque el modelo Cliente-Servidor es predominante, existe también el modelo **P2P (Peer-to-Peer)**, donde todos los nodos actúan simultáneamente como clientes y servidores, compartiendo recursos directamente entre ellos sin un servidor centralizado.
+Aunque el modelo Cliente-Servidor es predominante, existe también el modelo **P2P (Peer-to-Peer)**, donde todos los nodos actúan simultáneamente como clientes y servidores, compartiendo recursos directamente entre ellos sin un servidor centralizado. Se usa, por ejemplo, para compartir ficheros grandes: cuantos más participantes hay, más copias existen y no se depende de que un servidor siga funcionando.
 :::
 
 ## Concepto de Socket
 
 Un **Socket** (enchufe) es una abstracción software que sirve como punto final de una comunicación entre dos procesos. Permite a los programas enviar y recibir datos a través de la red como si estuvieran escribiendo o leyendo de un archivo.
 
-Para que dos procesos se comuniquen, cada uno debe tener un socket. La conexión se define por la pareja de sockets:
+Para que dos procesos se comuniquen, cada uno debe tener un socket, y la conexión se define por la pareja de sockets. Cada socket se identifica por dos datos:
 - **Dirección IP:** Identifica al host (máquina) en la red.
 - **Puerto:** Identifica al proceso o aplicación específica dentro del host.
 
+Es como enviar una carta a un edificio de oficinas: la IP es la dirección del edificio y el puerto es el número de la oficina. Hacen falta los dos porque en una misma máquina puede haber muchas aplicaciones usando la red a la vez, y el sistema operativo necesita saber a cuál le corresponde cada dato que llega.
+
+:::tip ¿Cómo atiende un servidor a muchos clientes con un solo puerto?
+Lo que identifica a cada conexión TCP es la pareja completa: la IP y el puerto del servidor, y la IP y el puerto del cliente. Aunque mil clientes se conecten al mismo puerto 80, cada conexión es diferente, porque cada cliente tiene su propia IP o su propio puerto. Por eso, el sistema operativo no confunde sus datos.
+:::
+
 ### Tipos de Sockets: TCP vs UDP
 
-Los sockets se clasifican principalmente según el protocolo de transporte que utilizan:
+Los sockets se clasifican principalmente según el protocolo de transporte que utilizan. Podemos verlo como la diferencia entre una llamada de teléfono y enviar postales:
+
+- **TCP es como una llamada:** primero se establece la comunicación, los dos saben que el otro está ahí y, si no se ha oído algo, se repite. Todo llega y en orden, pero las comprobaciones llevan su tiempo.
+- **UDP es como enviar postales:** se envían sin avisar y sin saber si el destinatario está. Cada una va por su cuenta, por lo que alguna podría perderse o llegar antes que otra. A cambio, enviarlas es rápido y sencillo.
 
 #### Sockets de Flujo (Stream Sockets) - TCP
 Utilizan el protocolo **TCP (Transmission Control Protocol)**.
 - **Orientados a conexión:** Se debe establecer una conexión antes de transmitir datos (handshake).
 - **Fiables:** Garantizan que los datos llegan sin errores y en el mismo orden en que se enviaron. Si un paquete se pierde, se retransmite.
-- **Uso:** Transferencia de archivos, correo electrónico, navegación web (HTTP), donde la integridad de los datos es crucial.
+- **Uso:** Transferencia de archivos, correo electrónico, navegación web (HTTP), donde la integridad de los datos es crucial. Un fichero al que le falte un trozo o una transferencia bancaria con un dato incorrecto no servirían de nada, así que merece la pena esperar a que se retransmita lo que se haya perdido.
+
+Ten en cuenta que TCP transmite un **flujo continuo de bytes**, sin límites entre mensajes. Si el cliente envía dos mensajes seguidos, el servidor puede recibirlos juntos, o uno cortado en dos partes. Por eso, las aplicaciones tienen que acordar dónde acaba cada mensaje. Lo más habitual es terminar cada uno con un salto de línea.
 
 #### Sockets de Datagrama (Datagram Sockets) - UDP
 Utilizan el protocolo **UDP (User Datagram Protocol)**.
@@ -62,6 +79,8 @@ Utilizan el protocolo **UDP (User Datagram Protocol)**.
 - **Rápidos:** Al tener menos sobrecarga de control, son más rápidos y eficientes.
 - **Uso:** Streaming de video/audio, juegos online en tiempo real, DNS, donde la velocidad es prioritaria sobre la pérdida ocasional de datos.
 
+¿Por qué iba alguien a elegir un protocolo que puede perder datos? Porque, a veces, un dato que llega tarde ya no sirve. En una videollamada, si se pierde un fragmento de audio, oiremos un pequeño corte; si TCP se parase a recuperarlo, retrasaría todo lo que viene detrás, y la conversación se quedaría desfasada. Lo mismo ocurre en un juego con la posición de un jugador: el siguiente dato la actualizará igualmente. En el caso de DNS, la consulta y la respuesta son tan pequeñas que, si se pierden, basta con volver a preguntar, sin el coste de establecer una conexión.
+
 | Característica | TCP (Stream) | UDP (Datagram) |
 | :--- | :--- | :--- |
 | **Conexión** | Requiere conexión previa | Sin conexión |
@@ -69,16 +88,34 @@ Utilizan el protocolo **UDP (User Datagram Protocol)**.
 | **Velocidad** | Menor (mayor sobrecarga) | Mayor (menor sobrecarga) |
 | **Tipo de transmisión** | Flujo continuo de bytes | Paquetes independientes |
 
+Para elegir, la pregunta clave es: **si se pierde un dato, ¿merece la pena esperar a recuperarlo?**
+
+| Situación | Protocolo | Por qué |
+|-----------|-----------|---------|
+| Enviar un fichero o un mensaje de chat | TCP | No puede faltar nada y el orden importa |
+| Hacer un pago o iniciar sesión | TCP | Un dato perdido o incorrecto es inaceptable |
+| Videollamada | UDP | Importa más que no haya retraso que recibir todo |
+| Posición de los jugadores en un juego | UDP | Un dato antiguo no sirve; llegará otro enseguida |
+| Lecturas periódicas de un sensor | UDP | Si se pierde una lectura, llegará la siguiente |
+
 ## Programación en Red en Kotlin
 
 Kotlin, al ejecutarse sobre la JVM (Java Virtual Machine), utiliza las potentes librerías de red de Java (`java.net`). Esto nos permite crear aplicaciones de red robustas aprovechando la sintaxis concisa de Kotlin.
 
 ### Clases y Métodos Principales en `java.net`
 
-A continuación, detallamos las clases fundamentales que utilizaremos, sus métodos más importantes y ejemplos de uso.
+A continuación, detallamos las clases fundamentales que utilizaremos, sus métodos más importantes y ejemplos de uso. Las clases dependen del protocolo:
+
+| Protocolo | Lado | Clase |
+|-----------|------|-------|
+| TCP | Servidor | `ServerSocket`, para esperar clientes, y `Socket`, para hablar con cada uno |
+| TCP | Cliente | `Socket` |
+| UDP | Ambos | `DatagramSocket`, para enviar y recibir, y `DatagramPacket`, para cada paquete |
+
+`InetAddress` se usa en los dos protocolos cuando necesitamos representar una dirección.
 
 #### 1. `java.net.InetAddress`
-Representa una dirección IP (IPv4 o IPv6). No tiene constructores públicos; se usan métodos estáticos para obtener instancias.
+Representa una dirección IP (IPv4 o IPv6). No tiene constructores públicos; se usan métodos estáticos para obtener instancias. Por ejemplo, `getByName` se usa cuando conocemos el nombre de un servidor y necesitamos su dirección para enviarle un paquete UDP. Debe hacer una consulta DNS, por lo que puede tardar o fallar si no hay red.
 
 *   **Métodos clave:**
     *   `getByName(host: String)`: Obtiene la IP a partir de un nombre de host (ej. "google.com") o string de IP.
@@ -95,14 +132,14 @@ println("Mi IP: ${local.hostAddress}")
 ```
 
 #### 2. `java.net.Socket` (Cliente TCP)
-Implementa el lado del cliente en una conexión TCP.
+Implementa el lado del cliente en una conexión TCP. Una vez conectado, se trabaja con sus flujos igual que con un fichero o con los flujos de un proceso del Tema 1.
 
-*   **Constructor:** `Socket(host: String, port: Int)` intenta conectar inmediatamente.
+*   **Constructor:** `Socket(host: String, port: Int)` intenta conectar inmediatamente. Si no puede, lanza una excepción, y por eso se suele poner dentro de un `try`.
 *   **Métodos clave:**
     *   `getInputStream()`: Devuelve un `InputStream` para leer datos del servidor.
     *   `getOutputStream()`: Devuelve un `OutputStream` para enviar datos al servidor.
     *   `close()`: Cierra la conexión.
-    *   `isConnected`: Verifica si la conexión está establecida.
+    *   `isConnected`: Indica si el socket llegó a conectarse. No sirve para saber si la conexión sigue viva, ya que no detecta que el otro extremo la haya cerrado. Eso se descubre al leer o escribir.
 
 ```kotlin
 val socket = Socket("localhost", 5000)
@@ -111,9 +148,9 @@ socket.getOutputStream().write("Hola".toByteArray())
 ```
 
 #### 3. `java.net.ServerSocket` (Servidor TCP)
-Escucha peticiones de conexión entrantes y crea un `Socket` para comunicarse con cada cliente.
+Escucha peticiones de conexión entrantes y crea un `Socket` para comunicarse con cada cliente. Es como la recepcionista de una empresa: no atiende los asuntos de nadie, sino que recibe a cada visitante y lo pasa con una persona que se encarga de él. Por eso, hay dos clases: `ServerSocket` solo espera clientes, y cada `Socket` que devuelve sirve para hablar con uno de ellos.
 
-*   **Constructor:** `ServerSocket(port: Int)` inicia la escucha en el puerto indicado.
+*   **Constructor:** `ServerSocket(port: Int)` inicia la escucha en el puerto indicado. Falla si otro proceso ya lo está usando, algo que suele ocurrir si dejamos abierta una ejecución anterior del servidor.
 *   **Métodos clave:**
     *   `accept()`: **Bloquea** la ejecución hasta que llega un cliente. Devuelve un objeto `Socket` nuevo conectado a ese cliente.
     *   `close()`: Deja de escuchar en el puerto.
@@ -126,7 +163,7 @@ println("Cliente conectado desde ${clientSocket.inetAddress}")
 ```
 
 #### 4. `java.net.DatagramSocket` (UDP)
-Se usa tanto para enviar como para recibir paquetes UDP. No mantiene una conexión persistente.
+Se usa tanto para enviar como para recibir paquetes UDP. No mantiene una conexión persistente. Como no hay conexión, no hace falta una clase distinta para el servidor: un mismo socket puede intercambiar paquetes con muchos equipos, indicando el destino en cada paquete.
 
 *   **Constructores:**
     *   `DatagramSocket()`: Para un cliente (asigna un puerto aleatorio disponible).
@@ -134,10 +171,12 @@ Se usa tanto para enviar como para recibir paquetes UDP. No mantiene una conexi�
 *   **Métodos clave:**
     *   `send(packet: DatagramPacket)`: Envía un paquete.
     *   `receive(packet: DatagramPacket)`: Bloquea hasta recibir un paquete y llena el buffer del argumento.
-    *   `soTimeout`: Establece un tiempo máximo de espera para el `receive`.
+    *   `soTimeout`: Establece un tiempo máximo de espera para el `receive`. Es especialmente importante en UDP: como un paquete se puede perder, sin un límite de tiempo podríamos quedarnos esperando para siempre una respuesta que nunca llegará.
 
 #### 5. `java.net.DatagramPacket` (Paquete UDP)
-Contenedor de datos para UDP. Contiene los datos (bytes), la longitud, y (para enviar) la dirección IP y puerto de destino.
+Contenedor de datos para UDP. Contiene los datos (bytes), la longitud, y (para enviar) la dirección IP y puerto de destino. Siguiendo con la comparación anterior, es la postal: en TCP, el destino se indica una sola vez, al conectar, pero en UDP cada paquete debe llevar su propia dirección.
+
+Por eso, tiene dos constructores: para enviar, hay que indicar el destino, y para recibir, solo se prepara un espacio vacío. Al recibir un paquete, se rellena con los datos y con la dirección del remitente, que nos servirá si queremos responderle.
 
 *   **Constructores:**
     *   Para recibir: `DatagramPacket(buffer: ByteArray, length: Int)`

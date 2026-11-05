@@ -11,6 +11,10 @@ En esta página se recogen las **erratas corregidas** y los **contenidos actuali
 Todas las versiones de librerías que aparecen en los apuntes se comprobaron en Maven Central y en el repositorio de Google en septiembre de 2026. Con el tiempo aparecerán versiones nuevas: consulta siempre la última disponible.
 :::
 
+:::info Revisión de noviembre de 2026
+Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo: ahora se explica por qué se usa cada mecanismo, en qué situaciones encaja y en qué se diferencia de las alternativas. Las erratas corregidas durante esta revisión se indican en el apartado de cada tema.
+:::
+
 ## Tema 0 · Introducción a Kotlin
 
 ### Código que no compilaba
@@ -66,6 +70,16 @@ Todas las versiones de librerías que aparecen en los apuntes se comprobaron en 
 - **Dependencias de pruebas**: JUnit 6 declarado mediante BOM y MockK 1.14.
 - Se añaden las herramientas de depuración de la JVM (`jps`, `jcmd`, `jstack`) y se actualizan los enlaces a la documentación de Java 21.
 
+### Revisión de noviembre de 2026
+
+- **Estados de un proceso**: el diagrama permitía pasar de *Bloqueado* directamente a *En ejecución*. Un proceso bloqueado pasa siempre a *Listo* y espera su turno.
+- **Ejemplo de `sleep`**: se presentaba como un proceso en segundo plano, pero el padre espera al hijo con `waitFor()`.
+- **Prueba de integración**: `ProcessA` y `ProcessB` no estaban conectados, por lo que el test fallaba siempre. Ahora se comunican mediante un pipe.
+- **`tasklist /s`**: indica el equipo remoto que se quiere consultar, no "todos los sistemas".
+- **`pkill` y `killall`**: la diferencia es cómo comparan el nombre (coincidencia parcial o nombre exacto); ambos envían señales.
+- **`top`**: la tecla `h` muestra la ayuda, no los detalles de un proceso.
+- **Concurrencia**: no implica ejecutar tareas de forma simultánea, sino que progresen durante el mismo periodo de tiempo, algo que se puede conseguir alternándolas.
+
 ## Tema 2 · Programación multihilo
 
 - **Hilos virtuales (Java 21)**: nueva sección. Se corrige la afirmación de que la JVM solo utiliza hilos del sistema operativo.
@@ -83,11 +97,31 @@ Todas las versiones de librerías que aparecen en los apuntes se comprobaron en 
   - `Icons.Default.Error` no está en el paquete básico de iconos; se sustituye por `Icons.Default.Warning`.
   - `StateFlow` sustituye a `LiveData` en los contenidos del tema.
 
+### Revisión de noviembre de 2026
+
+- **Interrupción de hilos**: el ejemplo no capturaba `InterruptedException`, de modo que, si el aviso llegaba durante `sleep()`, el hilo terminaba sin mostrar su mensaje final.
+- **`StateFlow` y `SharedFlow`**: los dos ejemplos no terminaban nunca, porque sus colectores no acaban por sí solos. Ahora se cancelan al final.
+- **Tests con *timeout***: `assertTimeout` no aborta el bloque, por lo que el test se quedaría colgado con un interbloqueo real. Se sustituye por `assertTimeoutPreemptively`.
+- **`AccessTracker`**: guardaba los accesos en una lista no segura entre hilos, aunque se usa desde varios. Ahora usa `CopyOnWriteArrayList`.
+- **Buffer circular**: el invariante documentado era falso con el buffer lleno. Ahora es `writeIndex == (readIndex + size) % capacity`.
+- **Debounce en Compose**: el ejemplo con `rememberCoroutineScope` no cancelaba las búsquedas anteriores, así que solo las retrasaba. Ahora cancela la corrutina pendiente.
+- **`thread()`** no es una función de extensión, sino una función normal de `kotlin.concurrent`.
+- **Modelo híbrido de hilos**: no es el más común en los sistemas operativos, ya que Linux y Windows usan hilos de kernel. Lo suelen implementar los entornos de ejecución, como la JVM con los hilos virtuales.
+- **Dispatchers en Android**: no son específicos de Android; son los mismos de `kotlinx.coroutines`.
+- **Orden de salida**: el orden entre el hilo principal y un hilo recién lanzado no está garantizado.
+
 ## Tema 3 · Comunicaciones en red con sockets
 
 - Nuevo ejemplo de servidor concurrente con **hilos virtuales**.
 - Monitorización: se añaden `ss -lntp` y los comandos equivalentes de Windows (`netstat -ano`, `Test-NetConnection`), y una nota sobre `telnet`.
 - **Ejercicio 2**: `Date` se sustituye por `LocalDateTime`.
+
+### Revisión de noviembre de 2026
+
+- **Corrutinas con sockets clásicos**: se presentaban como la solución para decenas de miles de clientes, pero `readLine()` bloquea un hilo por cliente y `Dispatchers.IO` tiene 64 hilos por defecto. Para ese caso hacen falta sockets no bloqueantes o hilos virtuales.
+- **Socket y conexión**: un socket se identifica por su IP y su puerto; una conexión TCP se identifica por la pareja de sockets.
+- **Cierre de sockets**: no cerrarlos no provoca el estado `TIME_WAIT`, que es normal tras un cierre correcto. El problema es que se agotan los recursos y el otro extremo no se entera del final de la comunicación.
+- **`isConnected`** indica si el socket llegó a conectarse, no si la conexión sigue viva.
 
 ## Tema 4 · Servicios en red y seguridad
 
@@ -109,6 +143,14 @@ Todas las versiones de librerías que aparecen en los apuntes se comprobaron en 
 - **Retrofit**: se actualiza a Retrofit 3, con funciones `suspend` en lugar de `Call`.
 - `URL(String)` está obsoleto desde Java 20; se usa `URI(...).toURL()`.
 - Se añaden avisos sobre FTP (sin cifrar) y sobre las contraseñas de aplicación en SMTP.
+
+### Revisión de noviembre de 2026
+
+- **Algoritmos asimétricos**: no todos sirven para todo. RSA cifra y firma, ECDSA y Ed25519 solo firman, y X25519 solo acuerda claves.
+- **TLS 1.3**: además de ECDHE, admite otros intercambios con claves temporales. Lo que no permite son los intercambios sin secreto hacia adelante.
+- **Autenticación en TLS**: un `SSLSocket` no comprueba por defecto que el certificado corresponda al servidor al que nos conectamos. Se explica cómo activar esa comprobación.
+- **Depuración de TLS**: se actualizan los mensajes que hay que buscar en el log de la JVM. `ignore cert` y `Cipher Suite:` no aparecen en Java 21, donde se usan `Negotiated protocol version` y `"cipher suite"`.
+- **Servidor con un hilo por cliente**: con 10.000 clientes, el sistema no colapsa necesariamente, pero puede quedarse sin memoria o malgastar tiempo cambiando de hilo.
 
 ### Proyectos
 

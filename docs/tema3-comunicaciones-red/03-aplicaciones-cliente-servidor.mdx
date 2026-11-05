@@ -11,6 +11,8 @@ En este apartado entraremos en la práctica desarrollando aplicaciones que se co
 
 El protocolo TCP es ideal cuando necesitamos una transmisión fiable de datos. La comunicación sigue un patrón estricto: el servidor espera conexiones, el cliente se conecta, y una vez establecida la conexión, ambos pueden intercambiar datos a través de flujos (streams).
 
+Una vez conectados, ambos extremos son iguales: cualquiera puede leer y escribir. Por eso, tienen que ponerse de acuerdo en quién habla primero y en qué formato. Ese acuerdo es lo que se conoce como **protocolo de aplicación**. En los siguientes ejemplos, es sencillo: el cliente envía una línea y el servidor responde con otra. Si los dos se quedaran leyendo a la vez, ambos esperarían al otro para siempre. Es un error muy común al empezar: si un programa de red se queda parado, lo primero es comprobar si los dos extremos están esperando a la vez.
+
 ### El Servidor TCP
 
 Para crear un servidor TCP en Kotlin utilizamos la clase `ServerSocket`.
@@ -20,6 +22,11 @@ Pasos básicos:
 2.  **Esperar conexiones:** El método `accept()` bloquea la ejecución hasta que un cliente se conecta. Retorna un objeto `Socket` para comunicarse con ese cliente específico.
 3.  **Obtener flujos:** Usar `getInputStream()` y `getOutputStream()` del socket cliente para recibir y enviar datos.
 4.  **Cerrar:** Cerrar los flujos y el socket cuando termine la comunicación.
+
+Los flujos de un socket trabajan con bytes, pero lo normal es intercambiar texto. Por eso se envuelven en dos clases, cuya elección tiene un motivo:
+
+- **`BufferedReader`** ofrece `readLine()`, que devuelve una línea completa. Como TCP no separa los mensajes, el salto de línea es lo que nos indica dónde termina cada uno. `readLine()` espera hasta recibirlo, o devuelve `null` si el otro extremo ha cerrado la conexión.
+- **`PrintWriter`** con `autoFlush = true` ofrece `println()`, que añade el salto de línea y envía los datos de inmediato. Sin `autoFlush`, el texto podría quedarse en un búfer intermedio sin llegar a salir, y los dos extremos se quedarían esperando. Del mismo modo, si se usara `print()` sin salto de línea, el `readLine()` del otro extremo no terminaría nunca.
 
 ```kotlin
 import java.net.ServerSocket
@@ -73,6 +80,8 @@ Pasos básicos:
 3.  **Comunicación:** Enviar solicitud y esperar respuesta.
 4.  **Cerrar:** Cerrar el socket.
 
+Como vimos, es el cliente quien inicia la conexión, por lo que el servidor ya debe estar en marcha. Fíjate en cómo encaja con el servidor anterior: cuando el cliente escribe, el servidor está leyendo y, cuando el servidor escribe, el cliente está leyendo. Para probarlo, primero hay que ejecutar el servidor y después el cliente.
+
 ```kotlin
 import java.net.Socket
 import java.io.BufferedReader
@@ -114,11 +123,15 @@ fun main() {
 
 UDP funciona enviando paquetes independientes (datagramas). No hay un canal permanente ni garantía de entrega. Usamos `DatagramSocket` y `DatagramPacket`.
 
+Fíjate en las diferencias con TCP al leer el código: no hay `accept()`, porque no hay conexión que aceptar, ni flujos, porque se trabaja con paquetes completos. Un solo socket recibe paquetes de cualquier cliente, por lo que un servidor UDP sencillo no necesita un hilo por cliente. Esto lo hace adecuado para casos como un servidor que recibe lecturas de cientos de sensores.
+
 ### El Receptor UDP (Servidor)
 
 1.  **Crear DatagramSocket:** En un puerto específico.
 2.  **Preparar DatagramPacket:** Un array de bytes vacío para recibir los datos.
 3.  **Recibir:** El método `receive()` bloquea hasta que llega un paquete.
+
+El buffer debe ser lo bastante grande para el mensaje, porque, si es menor, los bytes que no quepan se pierden. Por otro lado, el buffer es de 1024 bytes aunque el mensaje sea más corto, y por eso se usa `String(packet.data, 0, packet.length)`: `packet.length` indica cuántos bytes se han recibido realmente. Si convirtiéramos el buffer entero, obtendríamos el texto seguido de cientos de caracteres vacíos.
 
 ```kotlin
 import java.net.DatagramPacket
@@ -156,6 +169,8 @@ fun main() {
 2.  **Preparar DatagramPacket:** Con los datos, la IP de destino y el puerto de destino.
 3.  **Enviar:** Usando `send()`.
 
+Este programa termina sin errores aunque el receptor no esté en marcha. A diferencia de TCP, en el que crear el `Socket` fallaría, en UDP `send()` solo indica que el paquete ha salido, no que haya llegado a su destino. Si la aplicación necesita saber si ha llegado, el receptor debe enviar una respuesta, y el emisor esperarla con un tiempo límite.
+
 ```kotlin
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -189,7 +204,17 @@ fun main() {
 
 El servidor TCP básico que vimos antes tiene una gran limitación: es **iterativo**. Solo puede atender a un cliente a la vez. Si un segundo cliente intenta conectarse mientras el servidor procesa al primero, tendrá que esperar.
 
+Esto puede bastar si cada petición se resuelve al instante, pero, en un chat, un cliente puede estar conectado durante horas, y durante todo ese tiempo nadie más podría entrar. Es lo que le pasaría a un restaurante con un solo camarero que se quedara junto a la primera mesa hasta que se fueran los clientes.
+
 Para solucionar esto, utilizamos **hilos (threads)**. El servidor principal solo se encarga de aceptar conexiones y, por cada cliente que llega, crea un nuevo hilo dedicado a atenderlo.
+
+Se presentan a continuación tres formas de hacerlo. La estructura es la misma: lo que cambia es sobre qué se ejecuta la atención a cada cliente y, por tanto, cuántos clientes admite:
+
+| Opción | Coste por cliente | Situación típica |
+|--------|-------------------|------------------|
+| **Hilo de plataforma** | Un hilo del sistema operativo. Pesado, pero simple | Decenas o unos pocos cientos de clientes, como un chat de clase |
+| **Hilo virtual** | Muy pequeño; mientras espera, no ocupa un hilo del sistema | Muchos miles de clientes con el mismo código, si disponemos de Java 21 |
+| **Corrutina con `Dispatchers.IO`** | Crearla es barato, pero, con sockets clásicos, ocupa un hilo del pool mientras espera | Aplicaciones que ya usan corrutinas, con un número moderado de clientes |
 
 ### Estructura de un Servidor Multihilo
 
@@ -197,6 +222,10 @@ Para solucionar esto, utilizamos **hilos (threads)**. El servidor principal solo
 2.  Cuando `accept()` retorna un `clientSocket`, se instancia un nuevo hilo (o una corrutina) pasándole este socket.
 3.  El nuevo hilo se encarga de la comunicación con ese cliente específico.
 4.  El hilo principal vuelve inmediatamente a `accept()` para esperar más clientes.
+
+Volviendo a la comparación del apartado anterior, el hilo principal hace de recepcionista: recibe a cada visitante, lo pasa con un empleado y vuelve de inmediato a la entrada. Si se pusiera a atender él mismo a los visitantes, los siguientes se quedarían en la puerta.
+
+La lógica de atención va en una clase aparte, `GestorCliente`, y recibe su propio socket. Como cada hilo solo usa su socket, no hay ningún problema de concurrencia entre ellos. Solo habría que sincronizar si compartieran datos, como la lista de usuarios de un chat. En ese caso, se aplica todo lo visto en el apartado de sincronización del Tema 2. El `finally` garantiza que el socket se cierre aunque el cliente se desconecte de forma inesperada: cuando eso ocurre, `readLine()` devuelve `null` o lanza una excepción.
 
 ```kotlin
 import java.net.ServerSocket
@@ -259,7 +288,7 @@ fun main() {
 
 ### Servidores Concurrentes con Hilos Virtuales (Java 21+)
 
-Crear un hilo de plataforma por cliente tiene un límite: cada hilo reserva memoria para su pila y el sistema operativo tiene que planificarlos todos. Desde Java 21 podemos usar **hilos virtuales** (vistos en el Tema 2), que son muy ligeros. El código del servidor es prácticamente el mismo; solo cambia la forma de crear el hilo:
+Crear un hilo de plataforma por cliente tiene un límite: cada hilo reserva memoria para su pila y el sistema operativo tiene que planificarlos todos. Además, en un servidor, casi todos esos hilos están simplemente esperando a que su cliente escriba algo. Desde Java 21 podemos usar **hilos virtuales** (vistos en el Tema 2), que son muy ligeros. El código del servidor es prácticamente el mismo; solo cambia la forma de crear el hilo:
 
 ```kotlin
 fun main() {
@@ -282,9 +311,11 @@ Como `readLine()` y `accept()` son operaciones bloqueantes de E/S, son justo el 
 
 Aunque el uso de `thread` funciona, crear un hilo del sistema operativo para cada cliente es costoso en términos de memoria y tiempo de CPU. Si tuviéramos 10,000 clientes simultáneos, el servidor probablemente colapsaría.
 
-Kotlin ofrece una solución mucho más eficiente: las **Corrutinas**. Una corrutina es como un "hilo ligero". Podemos tener cientos de miles de corrutinas ejecutándose sobre un número muy pequeño de hilos reales.
+Kotlin ofrece otra alternativa: las **Corrutinas**. Una corrutina es como un "hilo ligero". Podemos tener cientos de miles de corrutinas ejecutándose sobre un número muy pequeño de hilos reales, siempre que se suspendan mientras esperan y dejen libre el hilo.
 
-Para usar corrutinas en un servidor, simplemente envolvemos la lógica de atención al cliente en un bloque `launch` dentro de un `runBlocking` (o un `CoroutineScope` adecuado). Además, debemos usar `Dispatchers.IO`, que está optimizado para operaciones de entrada/salida como la red.
+Para usar corrutinas en un servidor, simplemente envolvemos la lógica de atención al cliente en un bloque `launch` dentro de un `runBlocking` (o un `CoroutineScope` adecuado). Además, debemos usar `Dispatchers.IO`, porque las operaciones de un socket clásico bloquean el hilo, y este es el dispatcher preparado para ello.
+
+Hay que tener en cuenta el límite de este ejemplo. Lanzar una corrutina es casi gratis, pero **cada una ocupará un hilo durante toda la espera** en `readLine()`, ya que esta función bloquea en lugar de suspender. Como el número de hilos de `Dispatchers.IO` es limitado (64 por defecto), el servidor solo podría atender a la vez a ese número aproximado de clientes conectados, y los demás tendrían que esperar. Por tanto, esta versión permite integrar el servidor con el resto del código basado en corrutinas, pero no aguantaría 10.000 clientes simultáneos.
 
 ```kotlin
 import java.net.ServerSocket
@@ -307,7 +338,7 @@ fun main() = runBlocking {
             println("Nuevo cliente conectado: ${clientSocket.inetAddress}")
 
             // Lanzamos una corrutina para cada cliente
-            // Esto es CASI GRATIS en términos de recursos
+            // Crearla es barato, pero ocupará un hilo de IO mientras espere en readLine()
             launch {
                 manejarClienteCorrutina(clientSocket)
             }
@@ -340,5 +371,5 @@ suspend fun manejarClienteCorrutina(socket: Socket) = withContext(Dispatchers.IO
 ```
 
 :::tip Nota sobre Bloqueo
-En el ejemplo anterior, aunque usamos corrutinas, las llamadas a `input.readLine()` siguen siendo bloqueantes porque `java.net.Socket` es una API bloqueante. Sin embargo, al ejecutarlo en `Dispatchers.IO`, el hilo que se bloquea es uno del pool de IO, no el hilo principal. Para una solución totalmente no bloqueante, se deberían usar librerías como **Ktor** (en el Tema 4 veremos un servidor con sockets de Ktor) o **Java NIO**, pero para aprender los conceptos básicos, envolver sockets clásicos en corrutinas es un excelente primer paso.
+En el ejemplo anterior, aunque usamos corrutinas, las llamadas a `input.readLine()` siguen siendo bloqueantes porque `java.net.Socket` es una API bloqueante. Sin embargo, al ejecutarlo en `Dispatchers.IO`, el hilo que se bloquea es uno del pool de IO, no el hilo principal. Para una solución totalmente no bloqueante, en la que la corrutina se suspenda de verdad mientras espera datos, se deberían usar librerías como **Ktor** (en el Tema 4 veremos un servidor con sockets de Ktor) o **Java NIO**, pero para aprender los conceptos básicos, envolver sockets clásicos en corrutinas es un excelente primer paso.
 :::

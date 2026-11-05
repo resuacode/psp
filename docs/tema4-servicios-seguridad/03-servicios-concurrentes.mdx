@@ -11,7 +11,17 @@ En este apartado profundizaremos en las arquitecturas que permiten esta concurre
 
 ## Estrategias de Concurrencia
 
-A la hora de diseñar un servidor, podemos optar por diferentes modelos de gestión de conexiones.
+A la hora de diseñar un servidor, podemos optar por diferentes modelos de gestión de conexiones. Ninguno es mejor en todos los casos: la elección depende de cuántos clientes haya a la vez, de cuánto tiempo estén conectados y de si pasan el tiempo esperando o calculando.
+
+Una forma de compararlos es imaginar un restaurante:
+
+| Modelo | En el restaurante | Situación típica |
+|--------|-------------------|------------------|
+| **Iterativo** | Un camarero que atiende una mesa de principio a fin antes de pasar a la siguiente | Una herramienta interna con peticiones muy cortas y esporádicas |
+| **Un hilo por cliente** | Se contrata a un camarero por cada mesa que llega | Un chat de clase con unas decenas de usuarios |
+| **Pool de hilos** | Una plantilla fija de camareros; si todos están ocupados, los clientes esperan | Un servicio con peticiones cortas, sobre todo de cálculo, que no debe saturarse |
+| **Hilos virtuales** | Camareros casi gratis, que dejan de contar mientras esperan | Muchísimos clientes que esperan E/S, con código sencillo |
+| **E/S no bloqueante** | Un solo camarero que atiende únicamente a las mesas que le llaman | Un número enorme de conexiones, muchas de ellas inactivas, como un proxy |
 
 ### 1. Servidor Iterativo (Bloqueante)
 Es el modelo más simple. El servidor acepta una conexión, la procesa completamente y luego pasa a la siguiente.
@@ -22,7 +32,7 @@ Es el modelo más simple. El servidor acepta una conexión, la procesa completam
 ### 2. Servidor Concurrente (Un hilo por cliente)
 Como vimos en el Tema 3, el servidor crea un nuevo hilo de ejecución para cada cliente que se conecta.
 - **Ventaja:** Los clientes no se bloquean entre sí. Aprovecha la CPU.
-- **Desventaja:** Crear un hilo es costoso en memoria y tiempo de CPU. Si llegan 10,000 clientes, el sistema operativo colapsará intentando gestionar 10,000 hilos (context switching).
+- **Desventaja:** Crear un hilo es costoso en memoria y tiempo de CPU. Si llegan 10,000 clientes, el sistema puede quedarse sin memoria o pasar buena parte del tiempo cambiando de un hilo a otro (*context switching*) en lugar de trabajar. Además, no hay ningún límite: un pico de tráfico puede tumbar el servidor.
 - **Uso:** Servicios con carga moderada.
 
 ### 3. Pool de Hilos (Thread Pool)
@@ -30,7 +40,8 @@ En lugar de crear hilos ilimitadamente, creamos un conjunto fijo de hilos (ej. 1
 - Cuando llega un cliente, se le asigna un hilo libre del pool.
 - Si todos los hilos están ocupados, el cliente se pone en una cola de espera.
 - Al terminar, el hilo no muere, sino que vuelve al pool para atender a otro cliente.
-- **Ventaja:** Controlamos el uso de recursos y evitamos la saturación del servidor.
+- **Ventaja:** Controlamos el uso de recursos y evitamos la saturación del servidor. Ante un pico de tráfico, el servicio irá más lento, pero seguirá funcionando.
+- **Desventaja:** Cada cliente ocupa un hilo mientras está conectado. Con un pool de 10 hilos y 10 clientes de un chat que no escriben nada, el cliente número 11 se quedará esperando, aunque el servidor esté sin hacer nada. Por eso, este modelo encaja mejor con peticiones cortas que con conexiones largas.
 - **Implementación en Kotlin/Java:** `ExecutorService`.
 
 ```kotlin
@@ -95,6 +106,10 @@ Es el modelo más escalable (usado por Nginx, Node.js, Netty). Un solo hilo pued
 - Solo procesa los que tienen actividad.
 - En Kotlin, esto se facilita enormemente con las **Corrutinas**.
 
+Es como un camarero que no vigila ninguna mesa: espera en la barra y, cuando alguien le avisa, acude. Esto compensa si hay muchas conexiones y casi siempre están inactivas. Su punto débil es que los hilos son muy pocos, por lo que un cálculo largo o una llamada bloqueante los dejaría ocupados, y las demás conexiones tendrían que esperar.
+
+Compara este ejemplo con el servidor de corrutinas del Tema 3. Allí, `readLine()` bloqueaba un hilo por cada cliente, y aquí, con los sockets de Ktor, `accept()` y `readLine()` son funciones `suspend`. Mientras un cliente no envía nada, su corrutina está suspendida y no ocupa ningún hilo. Esto es lo que permite atender a una gran cantidad de clientes.
+
 ```kotlin
 import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
@@ -133,19 +148,20 @@ fun main() = runBlocking {
 
 ## Disponibilidad y Escalabilidad
 
-La **disponibilidad** es la medida de tiempo en que un servicio está operativo y accesible. Se suele medir en "nueves" (ej. 99.9% de disponibilidad).
+La **disponibilidad** es la medida de tiempo en que un servicio está operativo y accesible. Se suele medir en "nueves" (ej. 99.9% de disponibilidad). Cada nueve es mucho más exigente que el anterior: un 99,9 % permite casi 9 horas sin servicio al año, mientras que un 99,99 % solo permite unos 53 minutos. Lo razonable depende del servicio: una web de un pequeño comercio puede tolerar una parada, pero el sistema de pagos de un banco, no.
 
-Para garantizar la disponibilidad ante una alta demanda, necesitamos **escalabilidad**:
+Para garantizar la disponibilidad ante una alta demanda, necesitamos **escalabilidad**, es decir, la capacidad de atender más carga añadiendo recursos. Hay dos formas de hacerlo, que se pueden entender con el ejemplo de un restaurante que se queda pequeño: reformar el local para que quepan más mesas (vertical) o abrir más locales (horizontal).
 
 ### Escalabilidad Vertical (Scale Up)
-Añadir más recursos a la máquina servidor (más RAM, mejor CPU).
+Añadir más recursos a la máquina servidor (más RAM, mejor CPU). Es la opción más sencilla, porque no hay que cambiar nada en la aplicación, y suele ser suficiente si la demanda es moderada, como la base de datos de una empresa pequeña.
 - **Límite:** Llega un punto en que el hardware es demasiado caro o no existe hardware más potente.
 - **Punto único de fallo:** Si esa máquina cae, el servicio se detiene.
 
 ### Escalabilidad Horizontal (Scale Out)
-Añadir más máquinas (nodos) que ejecuten el mismo servicio.
+Añadir más máquinas (nodos) que ejecuten el mismo servicio. Es la opción habitual en los servicios con muchos usuarios, o con picos de demanda, como una tienda online durante las rebajas.
 - Requiere un **Balanceador de Carga** (Load Balancer) que distribuya las peticiones entre los servidores.
 - Si un nodo cae, los otros siguen funcionando (Alta Disponibilidad).
+- Es más complejo: si un nodo guarda en su memoria los datos de la sesión de un usuario, los demás no los tendrán. Por eso, resulta mucho más fácil con servicios sin estado, que guardan esos datos en un lugar común, como una base de datos.
 
 ## Verificación de la Disponibilidad (Health Checks)
 
@@ -156,4 +172,4 @@ Implementar un endpoint de **Health Check** es una buena práctica:
 - Al recibir una petición ahí, el servidor hace comprobaciones internas (¿tengo conexión a la BD? ¿tengo espacio en disco?).
 - Si todo está bien, devuelve `200 OK`. Si no, `500 Error`.
 
-Sistemas externos de monitorización llaman a esta ruta periódicamente para verificar el estado "real" del servicio.
+Sistemas externos de monitorización llaman a esta ruta periódicamente para verificar el estado "real" del servicio. Con esa información se puede avisar a los responsables, o hacer que un balanceador de carga deje de enviar peticiones a un nodo que no responde hasta que se recupere. Así, los usuarios no llegan a notar el fallo.

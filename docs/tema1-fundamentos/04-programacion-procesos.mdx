@@ -8,11 +8,29 @@ En esta sección, veremos cómo crear y gestionar procesos desde una aplicación
 
 Vamos a utilizar Kotlin como lenguaje de programación. Existen otras alternativas, como Python o C/C++, pero Kotlin nos permite ilustrar los conceptos de manera clara y concisa. Además, viniendo de Java, la sintaxis y las herramientas son familiares.  
 
+¿Para qué querría un programa lanzar otros procesos? Hay dos motivos principales:
+
+- **Reutilizar programas que ya existen**. Por ejemplo, una aplicación de vídeo puede lanzar `ffmpeg` para convertir un fichero, en lugar de programar esa conversión. O una herramienta de desarrollo puede ejecutar `git` para obtener el historial.
+- **Aislar el trabajo o repartirlo**. Por ejemplo, si un programa debe procesar ficheros que podrían estar corruptos, puede hacerlo en un proceso aparte. Si ese proceso falla, el programa principal sigue funcionando.
+
+El proceso que lanza a otro se llama **padre**, y el proceso lanzado se llama **hijo**.
+
 ## Creación y Gestión de Procesos
+
+Las clases que vamos a ver se complementan, y cada una se encarga de una parte del trabajo. Solo `Runtime` y `ProcessBuilder` son alternativas entre sí, ya que ambas sirven para lanzar procesos:
+
+| Clase | Para qué sirve | Cuándo usarla |
+|-------|----------------|---------------|
+| `ProcessBuilder` | **Configurar y lanzar** un proceso nuevo | Es la opción habitual para lanzar cualquier proceso |
+| `Process` | **Controlar un proceso hijo** ya lanzado: leer su salida, esperarlo, finalizarlo... | Se obtiene al llamar a `start()` |
+| `Runtime` | **Lanzar** un proceso rápidamente, sin configuración | Casos muy sencillos o código antiguo |
+| `ProcessHandle` | **Consultar y gestionar** cualquier proceso del sistema, aunque no lo hayamos lanzado nosotros | Crear un monitor de procesos, o conocer el PID de nuestro propio proceso |
 
 ### La clase `Process`
 
 La clase `Process` representa un proceso en ejecución. Esta clase proporciona métodos para interactuar con el proceso, como obtener su salida, error y código de salida.
+
+No se crea directamente: se obtiene como resultado de lanzar un proceso. Por eso, este ejemplo usa también `ProcessBuilder`, que veremos en detalle en el siguiente apartado.
 
 Aquí hay un ejemplo de cómo usar la clase ``Process``:
 ```kotlin
@@ -52,6 +70,12 @@ En este ejemplo, creamos un proceso que ejecuta el comando `ls -l` en el directo
 
 La gestión de procesos incluye la capacidad de esperar a que un proceso termine, obtener su código de salida y manejar errores.
 
+Hay tres ideas de este ejemplo que aparecerán en todo el tema:
+
+- **Los nombres de los flujos se ven desde el punto de vista del padre.** La salida del hijo es para el padre algo que entra, y por eso se lee con `inputStream`. Del mismo modo, para escribir en la entrada del hijo se usa `outputStream`. Es lo que más suele confundir al principio.
+- **`waitFor()` hace que el padre se detenga** hasta que el hijo termine. El bucle de lectura también termina cuando el hijo cierra su salida, normalmente al acabar.
+- **El código de salida indica cómo ha ido.** Por convenio, 0 significa que todo ha ido bien y cualquier otro valor, un problema. Es la forma estándar de que un padre sepa si el hijo ha cumplido su trabajo: por ejemplo, un script puede detener una instalación si un paso anterior no ha terminado con 0.
+
 #### Métodos y ejemplos de la clase ``Process``
 
 En la siguiente tabla podemos ver los métodos más relevantes de la clase para manejar procesos:
@@ -74,6 +98,12 @@ En la siguiente tabla podemos ver los métodos más relevantes de la clase para 
 :::info Propiedades en Kotlin
 Desde Kotlin, los métodos Java `getXxx()` se pueden usar como propiedades: `process.inputStream` equivale a `process.getInputStream()`, y `process.isAlive` a `process.isAlive()`.
 :::
+
+Algunos de estos métodos parecen similares, pero sirven para situaciones distintas:
+
+- **`waitFor()` o `waitFor(timeout, unit)`**: si el hijo podría quedarse colgado, como un programa que accede a la red, es mejor poner un tiempo límite, para que el padre no se quede esperando para siempre.
+- **`destroy()` o `destroyForcibly()`**: conviene intentar primero `destroy()`, que permite al hijo terminar de forma ordenada, y reservar `destroyForcibly()` para cuando no responda. Es la misma diferencia que hay entre `SIGTERM` y `SIGKILL`.
+- **`waitFor()` o `onExit()`**: `waitFor()` detiene al padre, mientras que con `onExit()` el padre sigue trabajando y se le avisa cuando el hijo termina.
 
 Veamos una serie de ejemplos, en este primer ejemplo crearemos un proceso que ejecuta el comando `ps` para listar los procesos en ejecución.
 
@@ -109,7 +139,7 @@ fun main() {
 
 ```
 
-A continuación veamos un segundo ejemplo, donde crearemos un proceso que ejecuta el comando `grep` para buscar una cadena en un archivo.
+A continuación veamos un segundo ejemplo, donde crearemos un proceso que ejecuta el comando `grep` para buscar una cadena en un archivo. Es un buen ejemplo de por qué conviene consultar el código de salida: `grep` devuelve 0 si encuentra la cadena, 1 si no la encuentra y 2 si se produce un error, como que no exista el archivo. Solo con el código de salida podemos distinguir "no hay resultados" de "ha habido un error".
 
 ```kotlin
 import java.io.File
@@ -143,7 +173,7 @@ fun main() {
 
 ```
 
-En este otro ejemplo, crearemos un proceso que se ejecute en segundo plano utilizando el comando `sleep`.
+En este otro ejemplo, crearemos un proceso que ejecuta el comando `sleep`, que espera 10 segundos sin mostrar nada. Sirve para comprobar que el padre realmente se detiene: como llama a `waitFor()`, no continúa hasta que acaban los 10 segundos. Más adelante veremos cómo lanzar este mismo proceso en segundo plano, de modo que el padre pueda seguir trabajando.
 
 ```kotlin
 import java.io.File
@@ -180,6 +210,10 @@ fun main() {
 ### La clase ``ProcessBuilder``
 
 A diferencia de ``Process``, la clase ``ProcessBuilder`` se utiliza para crear y configurar un nuevo proceso antes de iniciarlo. Proporciona una forma más flexible y poderosa de construir procesos, permitiendo establecer el entorno, redirigir flujos de entrada/salida y configurar otras opciones.
+
+Podemos verlo como la diferencia entre rellenar un formulario y enviarlo. Con `ProcessBuilder` rellenamos el formulario: qué comando se ejecuta, en qué directorio, con qué variables de entorno... Al llamar a `start()`, se lanza el proceso y obtenemos un `Process`. Además, un mismo `ProcessBuilder` se puede reutilizar para lanzar varios procesos iguales.
+
+El comando y sus argumentos se pasan por separado (`"ls", "-l"`) porque `ProcessBuilder` no usa una terminal para interpretarlos: ejecuta directamente el programa indicado. Esto evita problemas con rutas o valores que contengan espacios.
 
 En Kotlin, podemos crear y gestionar procesos utilizando la clase `ProcessBuilder`. Aquí hay un ejemplo básico:
 ```kotlin
@@ -238,6 +272,15 @@ Los métodos más utilizados de la clase `ProcessBuilder`son los que podemos enc
 | `redirectOutput(output: File)` | Redirige la salida estándar del proceso a un archivo.       |
 | `redirectError(error: File)`   | Redirige el flujo de error del proceso a un archivo.        |
 | `environment()`                | Devuelve un mapa del entorno del proceso.                   |
+
+Los métodos de redirección responden a una pregunta: ¿a dónde tienen que ir los datos del hijo? La respuesta depende de la situación:
+
+- **`redirectErrorStream(true)`**: mezcla los errores con la salida normal. Es cómodo si solo queremos mostrar todo lo que escribe el hijo, ya que evita tener que leer dos flujos. Si queremos tratar los errores por separado, no se debe usar.
+- **`inheritIO()`**: el hijo usa la consola del padre. Es adecuado cuando el usuario debe ver la salida tal cual, sin que el programa tenga que procesarla.
+- **`redirectOutput(File)`** y **`redirectError(File)`**: guardan la salida o los errores en un fichero, por ejemplo, para tener un registro de una tarea programada.
+- **`redirectInput(File)`**: el hijo lee su entrada de un fichero, en lugar de esperar a que alguien escriba.
+
+Por su parte, **`environment()`** permite pasar datos de configuración al hijo mediante variables de entorno, como una ruta o una clave que no queremos incluir entre los argumentos.
 
 Veamos ejemplos de uso de estos métodos:
 
@@ -303,6 +346,8 @@ fun main() {
 La principal diferencia entre `ProcessBuilder` y `Runtime` radica en el nivel de control que ofrecen sobre el proceso. De hecho, internamente `Runtime.exec()` crea un `ProcessBuilder`. `ProcessBuilder` permite una configuración más detallada del entorno del proceso, incluyendo la redirección de flujos de entrada/salida y la modificación del entorno del proceso. Por otro lado, `Runtime` es más simple y directo, pero ofrece menos opciones de configuración.
 
 La decisión de cuándo utilizar una opción u otra depende de los requisitos específicos de la aplicación. Si se necesita un control fino sobre el proceso y su entorno, `ProcessBuilder` es la mejor opción. Si se busca una solución rápida y sencilla, `Runtime` puede ser suficiente.
+
+En la práctica, `Runtime.exec()` puede bastar para lanzar un comando sencillo en una prueba rápida. Pero, si hay que cambiar de directorio, redirigir la salida o añadir variables de entorno, usaremos `ProcessBuilder`, que es la opción recomendada para código nuevo.
 :::
 
 :::warning `exec(String)` está obsoleto
@@ -310,7 +355,11 @@ La versión `Runtime.exec(String)`, que recibe el comando completo en una sola c
 :::
 
 ### La clase ``ProcessHandle`` 
-La clase `ProcessHandle` proporciona una forma de interactuar con procesos en ejecución. Permite obtener información sobre un proceso, como su ID, estado y tiempo de ejecución. Aquí hay un ejemplo de cómo usar la clase `ProcessHandle`:
+La clase `ProcessHandle` proporciona una forma de interactuar con procesos en ejecución. Permite obtener información sobre un proceso, como su ID, estado y tiempo de ejecución.
+
+La diferencia con `Process` es que este solo existe para los hijos que hemos lanzado nosotros, y permite acceder a sus flujos de entrada y salida. `ProcessHandle` no da acceso a los flujos, pero funciona con **cualquier proceso del sistema**. Por tanto, es la clase adecuada para hacer una herramienta que muestre los procesos que más tiempo llevan en marcha, para saber si sigue funcionando un proceso del que conocemos el PID, o para cerrar un proceso junto con todos sus descendientes.
+
+Aquí hay un ejemplo de cómo usar la clase `ProcessHandle`:
 
 ```kotlin
 import java.lang.ProcessBuilder
@@ -393,7 +442,9 @@ fun main() {
 
 ### Lanzamiento de procesos en segundo plano
 
-Lanzar un proceso en segundo plano significa que el programa padre **no se queda esperando** a que termine: sigue trabajando y, si le interesa, recibe un aviso cuando el hijo acaba. Si no nos interesa su salida, podemos descartarla con `ProcessBuilder.Redirect.DISCARD` (equivale a redirigir a `/dev/null` en Unix o a `NUL` en Windows):
+Lanzar un proceso en segundo plano significa que el programa padre **no se queda esperando** a que termine: sigue trabajando y, si le interesa, recibe un aviso cuando el hijo acaba. Es la opción adecuada cuando el padre tiene otras cosas que hacer mientras tanto. Por ejemplo, una aplicación que lanza la conversión de un vídeo de una hora y no puede quedarse congelada hasta que acabe, o un programa que lanza varios procesos a la vez para repartir el trabajo.
+
+Si no nos interesa su salida, podemos descartarla con `ProcessBuilder.Redirect.DISCARD` (equivale a redirigir a `/dev/null` en Unix o a `NUL` en Windows):
 
 ```kotlin
 fun main() {
@@ -422,7 +473,9 @@ En este ejemplo, el proceso `sleep 5` se ejecuta en segundo plano mientras el pa
 
 ### Lanzamiento de procesos en primer plano
 
-Lanzar un proceso en primer plano significa que el programa padre **espera a que termine** antes de continuar. Si además queremos que el proceso hijo use directamente la consola del padre (para mostrar su salida o leer del teclado), podemos usar `inheritIO()`:
+Lanzar un proceso en primer plano significa que el programa padre **espera a que termine** antes de continuar. Es la opción adecuada cuando el paso siguiente depende del resultado del hijo. Por ejemplo, un script de instalación que primero descomprime un fichero y después lo copia: no puede copiarlo hasta que termine de descomprimirlo.
+
+Si además queremos que el proceso hijo use directamente la consola del padre (para mostrar su salida o leer del teclado), podemos usar `inheritIO()`:
 
 ```kotlin
 fun main() {
@@ -441,11 +494,17 @@ En este ejemplo, la salida de `ping` aparece directamente en la consola y el pad
 
 :::warning Leer siempre la salida o redirigirla
 Si un proceso hijo escribe mucho en su salida y nadie la lee (ni se redirige ni se hereda), el búfer del sistema operativo se llena y el hijo se queda **bloqueado** para siempre. Por eso, siempre hay que leer `inputStream`/`errorStream`, redirigirlos a un fichero, descartarlos (`Redirect.DISCARD`) o heredarlos (`inheritIO()`).
+
+Este error es traicionero porque el programa puede funcionar en las pruebas, con poca salida, y colgarse en un caso real con mucha. Por ejemplo, si el padre llama a `waitFor()` sin leer antes la salida, cada proceso se queda esperando al otro: el padre, a que el hijo termine, y el hijo, a que alguien lea para poder seguir escribiendo.
 :::
 
 ### Ejecución de programas o scripts externos
 
-Para ejecutar programas o scripts externos desde una aplicación Kotlin, podemos utilizar la clase `ProcessBuilder`. Aquí hay un ejemplo de cómo hacerlo:
+Para ejecutar programas o scripts externos desde una aplicación Kotlin, podemos utilizar la clase `ProcessBuilder`. Es útil para aprovechar algo que ya está resuelto, como un script de copias de seguridad que ya tiene el equipo o un programa de compresión, sin tener que reescribirlo en Kotlin.
+
+El directorio de trabajo es importante: es desde donde el script buscará las rutas relativas que utilice. Si no lo indicamos, el hijo usa el mismo que el padre, y un script que funciona al lanzarlo a mano podría fallar al no encontrar sus ficheros.
+
+Aquí hay un ejemplo de cómo hacerlo:
 
 ```kotlin
 import java.io.File
@@ -525,15 +584,31 @@ Combinando estos conceptos, podemos crear aplicaciones Kotlin que interactúen c
 
 ## Comunicación entre procesos
 
+Como cada proceso tiene su propia memoria, un proceso no puede leer sin más una variable de otro. Ese aislamiento los protege, pero también significa que, si tienen que colaborar, necesitan un mecanismo proporcionado por el sistema operativo: lo que se conoce como comunicación entre procesos (IPC).
+
 Existen diversas formas de comunicación entre procesos, entre las que se incluyen:
 
 - **Pipes**: Permiten la comunicación unidireccional entre procesos. Un proceso puede escribir en un pipe y otro proceso puede leer de él.
 - **Sockets**: Proporcionan una comunicación bidireccional entre procesos, incluso si están en diferentes máquinas.
 - **Memoria compartida**: Permite que varios procesos accedan a la misma región de memoria, lo que facilita la comunicación rápida entre ellos.
 
+La elección depende principalmente de dónde están los procesos y de qué datos intercambian:
+
+| Mecanismo | Velocidad | ¿Entre máquinas? | Dificultad | Situación típica |
+|-----------|-----------|------------------|------------|------------------|
+| **Pipes** | Alta | No | Baja | Un padre que envía datos a un hijo y lee su resultado |
+| **Sockets** | Menor | Sí | Media | Una aplicación que se comunica con un servidor |
+| **Memoria compartida** | Muy alta | No | Alta, requiere sincronización | Procesos que intercambian muchos datos, como los fotogramas de un vídeo |
+
 ### Pipes
 
 Los **pipes** son una forma de comunicación unidireccional entre procesos. Permiten que un proceso escriba datos en un pipe, que luego pueden ser leídos por otro proceso. En Kotlin, se pueden utilizar pipes a través de flujos de entrada/salida.
+
+Un pipe es como una tubería con una sola dirección: lo que entra por un extremo sale por el otro, en el mismo orden. Es lo que usamos en la terminal al escribir `ps | grep java`, donde la salida de `ps` se conecta con la entrada de `grep`. El sistema se encarga de coordinar a ambos procesos: si la tubería está vacía, el lector espera, y si está llena, el escritor espera.
+
+De hecho, ya los hemos estado usando: cuando el padre lee `inputStream`, está leyendo de un pipe conectado a la salida del hijo. Como cada pipe va en una sola dirección, para que padre e hijo conversen se necesitan dos, uno para cada sentido.
+
+En este ejemplo, se usan los dos. El padre escribe dos líneas en la entrada de `grep` y lee por el otro pipe las líneas que han pasado el filtro. Es importante la llamada a `close()`: es lo que indica a `grep` que no llegarán más datos. Sin ella, `grep` seguiría esperando y el padre se quedaría esperando su respuesta.
 
 Aquí hay un ejemplo de cómo usar pipes en Kotlin:
 
@@ -572,6 +647,10 @@ fun main() {
 
 A diferencia de las *pipes*, los **Sockets** proporcionan una comunicación bidireccional entre procesos, incluso si están en diferentes máquinas. Los sockets permiten que un proceso envíe y reciba datos a través de una conexión de red.
 
+Mientras que un pipe es como un tubo entre dos procesos que suelen ser padre e hijo, un socket se parece a una llamada telefónica: ambos pueden hablar, no tienen por qué estar relacionados y da igual dónde esté cada uno. Por eso, son la opción cuando los procesos pueden estar en máquinas diferentes, como un navegador y un servidor web, o cuando un proceso debe atender a otros que no ha lanzado él.
+
+Este ejemplo muestra solo el lado del servidor. Tras crear el `ServerSocket`, `accept()` deja el proceso esperando hasta que alguien se conecte al puerto 9999.
+
 Aquí hay un ejemplo de cómo usar sockets en Kotlin:
 
 ```kotlin
@@ -603,16 +682,20 @@ fun main() {
 ```
 
 :::tip Más sobre `Sockets`en el tema 3
-Veremos más en detalle la programación de sockets en el tema 3. En este tema, ahondaremos en la creación de servidores y clientes, así como en la gestión de conexiones.
+Veremos más en detalle la programación de sockets en el tema 3, donde ahondaremos en la creación de servidores y clientes, así como en la gestión de conexiones.
 :::
 
 ### Memoria compartida
 
 Otra opción de comunicación entre procesos es la memoria compartida. Al utilizar memoria compartida, varios procesos pueden acceder a la misma región de memoria, lo que facilita la comunicación rápida entre ellos, ya que los datos no tienen que copiarse de un proceso a otro.
 
+Con un pipe o un socket, es como si se enviara una carta: los datos se copian y se entregan al otro. Con la memoria compartida, es como si ambos procesos usaran la misma pizarra: lo que escribe uno lo puede leer el otro de inmediato. Compensa cuando hay un gran volumen de datos, como un programa de edición que pasa imágenes de gran tamaño a otro proceso, ya que copiarlas una y otra vez sería muy lento.
+
+El precio es que, a diferencia de un pipe, no hay ninguna coordinación incluida: nada avisa a un proceso de que hay datos nuevos, ni impide que dos escriban a la vez.
+
 En sistemas operativos como Linux, la memoria compartida se gestiona con llamadas al sistema como `shmget`/`shmat` o `shm_open`/`mmap`. La JVM no permite usar esas llamadas directamente, pero sí ofrece **ficheros mapeados en memoria** (`MappedByteBuffer`): el sistema operativo carga el fichero en memoria y todos los procesos que lo mapean comparten las mismas páginas. Es la forma habitual de usar memoria compartida desde Java y Kotlin.
 
-Aquí hay un ejemplo con dos programas: uno escribe en la memoria compartida y otro lee de ella.
+Aquí hay un ejemplo con dos programas: uno escribe en la memoria compartida y otro lee de ella. Como en la memoria solo hay bytes, los procesos tienen que acordar cómo los organizan. En este caso, se guarda en la posición 0 la longitud del mensaje y, a partir de la posición 4, el contenido. Sin la longitud, el lector no sabría dónde termina el mensaje.
 
 ```kotlin title="Escritor.kt"
 import java.nio.channels.FileChannel
@@ -663,6 +746,15 @@ Si varios procesos leen y escriben a la vez en la misma zona de memoria, pueden 
 
 La sincronización de procesos se refiere a la coordinación de la ejecución de múltiples procesos para garantizar que accedan a recursos compartidos de manera controlada y evitar condiciones de carrera. Existen varias técnicas para lograr la sincronización, incluyendo semáforos, mutexes y monitores.
 
+Por ejemplo, si dos procesos añaden líneas al mismo fichero de log a la vez, sus líneas pueden quedar mezcladas. Y si dos programas de reservas leen a la vez que queda un asiento libre, pueden venderlo dos veces. Todas estas técnicas buscan que ciertas operaciones se hagan por turnos, pero cada una encaja en una situación:
+
+| Técnica | Qué hace | Situación típica |
+|---------|----------|------------------|
+| **Semáforo** | Deja pasar hasta N a la vez | Limitar a 5 el número de conversiones de vídeo simultáneas |
+| **Mutex** | Deja pasar a uno solo, y solo él puede liberarlo | Modificar un dato compartido, como un saldo |
+| **Monitor** | Protege un recurso y permite esperar a que se cumpla una condición | Esperar a que un recurso esté libre o haya datos que consumir |
+| **Bloqueo de ficheros** | Deja pasar a uno entre **procesos distintos** | Dos programas que escriben en el mismo fichero |
+
 :::info Procesos e hilos en los ejemplos
 Los semáforos, mutexes y monitores son conceptos generales que el sistema operativo ofrece tanto para procesos como para hilos. Sin embargo, las clases de Java/Kotlin que los implementan (`Semaphore`, `ReentrantLock`…) solo funcionan **dentro de una misma JVM**, es decir, entre hilos. Por eso, en los siguientes ejemplos usaremos hilos para simular procesos concurrentes. Los hilos se estudian en profundidad en el Tema 2.
 
@@ -679,6 +771,10 @@ Un semáforo es un contador que controla cuántos procesos o hilos pueden accede
 - **`release()`** (también llamada *signal* o *V*): incrementa el contador y despierta a alguno de los que estaban esperando.
 
 Un semáforo inicializado a 1 (**semáforo binario**) solo deja pasar a uno a la vez; uno inicializado a N permite N accesos simultáneos.
+
+Funciona como el indicador de plazas libres de un aparcamiento: cada coche que entra resta una plaza y cada coche que sale la suma. Si no hay plazas, hay que esperar. Se utiliza cuando un recurso admite un número limitado de usuarios, como un servidor que solo admite 10 conexiones a su base de datos.
+
+En este ejemplo, el semáforo es binario, de modo que los dos "procesos" entran de uno en uno. La llamada a `release()` está en un `finally` porque, si por una excepción no se devolviera el permiso, los demás se quedarían esperando para siempre.
 
 Aquí hay un ejemplo de cómo usar semáforos en Kotlin:
 
@@ -708,6 +804,10 @@ fun main() {
 ### Mutexes
 
 Los mutexes (*mutual exclusion*) son similares a un semáforo binario, pero con una diferencia importante: el mutex tiene **propietario**. Solo quien lo ha bloqueado puede desbloquearlo. Un mutex puede estar bloqueado o desbloqueado; cuando alguien lo bloquea, los demás deben esperar hasta que sea desbloqueado.
+
+Es como la llave del aseo de un bar: quien la coge es el único que puede devolverla. En un semáforo, en cambio, los permisos son anónimos, y cualquiera puede devolver uno aunque no lo haya cogido.
+
+Esto determina cuándo usar cada uno. Un **mutex** se usa para proteger un dato, de forma que un mismo participante lo bloquee, lo modifique y lo libere. Un **semáforo** se usa para limitar el acceso a un recurso o para que uno avise a otro: por ejemplo, un proceso puede hacer `release()` para avisar de que ha terminado de preparar unos datos a otro que espera en `acquire()`.
 
 Aquí hay un ejemplo de cómo usar mutexes en Kotlin:
 
@@ -740,6 +840,12 @@ Los locks de Java (`ReentrantLock`) pertenecen al **hilo** que los adquiere. Una
 ### Monitores
 
 Los monitores son una abstracción de alto nivel para la sincronización. Un monitor es un objeto que encapsula un recurso compartido y proporciona métodos para acceder a él de manera segura. Los monitores utilizan un mutex y **variables de condición** para garantizar que solo uno pueda acceder al recurso a la vez y para que los demás esperen de forma ordenada.
+
+Con un mutex, cada parte del código debe acordarse de bloquearlo y desbloquearlo, y basta con que se olvide una para que el recurso quede sin proteger. Un monitor reúne en una sola clase los datos y su sincronización, de modo que desde fuera solo se llama a sus métodos.
+
+Además, resuelve algo que el mutex no puede: **esperar a que ocurra algo**. Por ejemplo, un consumidor tiene el mutex y comprueba que no hay datos. Si se queda esperando sin soltarlo, el productor nunca podrá entrar para añadirlos. Una variable de condición permite soltar el bloqueo mientras se espera y recuperarlo al despertar. Es como un cliente en la barra al que le dicen que su pedido no está listo: se sienta para dejar sitio y le avisan cuando esté.
+
+Por tanto, usaremos un monitor cuando el hilo tenga que esperar a que se cumpla una condición sobre los datos, como que un buffer tenga elementos o que un recurso quede libre.
 
 Aquí hay un ejemplo de cómo usar monitores en Kotlin:
 
@@ -789,9 +895,13 @@ fun main() {
 
 En este ejemplo, la clase `Monitor` encapsula un recurso compartido y proporciona métodos para acceder a él de manera segura. El primero que llama a `accederRecurso()` lo ocupa; el segundo se queda esperando en `condition.await()` (lo que libera temporalmente el lock) hasta que el primero llama a `liberarRecurso()` y le avisa con `condition.signal()`.
 
+Fíjate en que la condición se comprueba en un `while` y no en un `if`. Cuando el hilo despierta, otro podría haberse adelantado y haber ocupado el recurso, por lo que debe volver a comprobarlo antes de continuar.
+
 ### Sincronización entre procesos con bloqueo de ficheros
 
-Cuando los que compiten por un recurso son **procesos distintos** (por ejemplo, dos programas que escriben en el mismo fichero), podemos usar el bloqueo de ficheros que ofrece el sistema operativo a través de `FileChannel.lock()`:
+Cuando los que compiten por un recurso son **procesos distintos** (por ejemplo, dos programas que escriben en el mismo fichero), podemos usar el bloqueo de ficheros que ofrece el sistema operativo a través de `FileChannel.lock()`.
+
+Las clases anteriores no sirven en este caso porque viven en la memoria de una JVM, y otro proceso no las ve. En cambio, el fichero es algo que todos los procesos pueden ver, y es el sistema operativo quien gestiona el bloqueo. Es la técnica que se usa, por ejemplo, para que dos ejecuciones de un mismo programa no modifiquen a la vez su fichero de configuración.
 
 ```kotlin
 import java.nio.channels.FileChannel
@@ -817,7 +927,7 @@ fun main() {
 Si lanzamos este programa dos veces a la vez, el segundo proceso esperará a que el primero libere el bloqueo antes de escribir.
 
 :::info Más sobre sincronización en el tema 2
-Veremos más en detalle la sincronización en el tema 2, donde hablaremos de hilos y concurrencia. En este tema, profundizaremos en las técnicas de sincronización y cómo aplicarlas en aplicaciones concurrentes.
+Veremos más en detalle la sincronización en el tema 2, donde hablaremos de hilos y concurrencia, profundizaremos en las técnicas de sincronización y veremos cómo aplicarlas en aplicaciones concurrentes.
 
 Los semáforos, mutexes y monitores son herramientas esenciales para garantizar la integridad de los datos y evitar condiciones de carrera en aplicaciones concurrentes. Estas herramientas permiten coordinar el acceso a recursos compartidos y asegurar que solo un proceso pueda acceder a ellos en un momento dado. Es importante elegir la técnica de sincronización adecuada según las necesidades específicas de la aplicación y el entorno en el que se ejecuta.    
 :::

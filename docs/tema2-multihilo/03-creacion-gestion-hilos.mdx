@@ -9,11 +9,19 @@ En esta sección aprenderemos cómo crear, iniciar, gestionar y finalizar hilos 
 
 ## Creación de hilos en Kotlin
 
-Kotlin, al ejecutarse sobre la JVM, hereda todas las capacidades de threading de Java y añade sus propias mejoras sintácticas. Existen varias formas de crear y ejecutar hilos:
+Kotlin, al ejecutarse sobre la JVM, hereda todas las capacidades de threading de Java y añade sus propias mejoras sintácticas. Existen varias formas de crear y ejecutar hilos. Todas hacen lo mismo por debajo y solo cambia la comodidad y la forma de organizar el código:
+
+| Forma | Cuándo usarla |
+|-------|---------------|
+| `Thread { ... }` | Ejemplos sencillos o cuando venimos de Java |
+| `thread(...)` | Es la forma habitual en Kotlin: más concisa y permite configurar el hilo en una sola llamada |
+| Heredar de `Thread` | Cuando el hilo es una clase con su propio estado y métodos, aunque es poco habitual en Kotlin |
 
 ### 1. Usando la clase Thread directamente
 
-La forma más básica es crear una instancia de la clase `Thread` y pasarle una función lambda:
+La forma más básica es crear una instancia de la clase `Thread` y pasarle una función lambda con el código que queremos ejecutar. Crear el objeto no lanza nada: el hilo solo empieza a ejecutarse al llamar a `start()`.
+
+Por su parte, `join()` hace que el hilo principal se espere a que termine el otro. La salida que se muestra a continuación es la más habitual, pero el orden entre las primeras líneas no está garantizado: desde que llamamos a `start()`, los dos hilos avanzan a la vez y es el planificador quien decide cuál escribe primero.
 
 ```kotlin
 fun main() {
@@ -39,7 +47,7 @@ Programa finalizado
 ```
 
 :::warning No confundir start() con run()
-Es importante usar `start()` y no `run()`. El método `start()` crea un nuevo hilo de ejecución, mientras que `run()` ejecuta el código en el hilo actual.
+Es importante usar `start()` y no `run()`. El método `start()` crea un nuevo hilo de ejecución, mientras que `run()` ejecuta el código en el hilo actual, como una llamada a una función normal. Este error es fácil de pasar por alto porque el programa funciona y muestra lo mismo, pero sin concurrencia: el hilo principal se queda parado hasta que el código termina.
 
 ```kotlin
 thread.run()  // ❌ Se ejecuta en el hilo principal
@@ -49,7 +57,7 @@ thread.start() // ✅ Se ejecuta en un nuevo hilo
 
 ### 2. Usando la función thread() de Kotlin
 
-Kotlin proporciona una función de extensión más concisa para crear hilos:
+Kotlin proporciona una función más concisa para crear hilos. A diferencia del caso anterior, por defecto inicia el hilo de inmediato, así que no hace falta llamar a `start()`:
 
 ```kotlin
 import kotlin.concurrent.thread
@@ -75,7 +83,7 @@ fun main() {
 
 ### 3. Extendiendo la clase Thread
 
-Aunque menos común en Kotlin, también es posible extender la clase `Thread`:
+Aunque menos común en Kotlin, también es posible extender la clase `Thread`. Se suele preferir pasar una lambda porque así la tarea queda separada del mecanismo que la ejecuta: la misma lambda podría enviarse después a un pool de hilos sin cambiarla. Además, como una clase solo puede heredar de otra, heredar de `Thread` impediría heredar de cualquier otra clase.
 
 ```kotlin
 class MiHilo : Thread() {
@@ -120,6 +128,8 @@ fun main() {
 
 ### Ejemplo completo de gestión de hilos
 
+Este ejemplo usa dos bucles separados, y es a propósito. Si hiciéramos `start()` y `join()` en el mismo bucle, cada hilo esperaría a que terminara el anterior y se ejecutarían uno detrás de otro, sin ninguna concurrencia. También se les pone nombre para distinguir en la salida cuál es cuál.
+
 ```kotlin
 import kotlin.concurrent.thread
 
@@ -161,19 +171,22 @@ fun main() {
 
 ## Hilos daemon vs hilos normales
 
-Los hilos en Java/Kotlin pueden ser de dos tipos:
+Los hilos en Java/Kotlin pueden ser de dos tipos. La diferencia está en qué ocurre al terminar el programa: ¿debe la JVM esperar a que ese hilo acabe o puede cortarlo sin más?
 
 ### Hilos normales (User threads)
 
 - La JVM espera a que todos los hilos normales terminen antes de finalizar el programa
 - Son los hilos predeterminados
-- Útiles para tareas que deben completarse
+- Útiles para tareas que deben completarse, como guardar un fichero o procesar un pago: si el programa se cerrara a mitad, los datos podrían quedar incompletos
 
 ### Hilos daemon
 
 - La JVM no espera a que los hilos daemon terminen
 - El programa finaliza cuando todos los hilos normales han terminado, incluso si hay hilos daemon ejecutándose
-- Útiles para tareas de soporte o mantenimiento
+- Útiles para tareas de soporte o mantenimiento que solo tienen sentido mientras el programa está activo, como comprobar periódicamente si hay actualizaciones o limpiar una caché
+- No son adecuados para trabajos que deban terminar correctamente, porque se pueden interrumpir en cualquier punto, sin llegar a ejecutar sus bloques `finally`
+
+En el siguiente ejemplo, el hilo daemon tiene previstas 10 iteraciones, pero no llegará a completarlas: el programa termina cuando el hilo normal acaba sus 3 iteraciones.
 
 ```kotlin
 import kotlin.concurrent.thread
@@ -205,7 +218,7 @@ fun main() {
 
 ### Método join()
 
-El método `join()` hace que el hilo actual espere a que otro hilo termine:
+El método `join()` hace que el hilo actual espere a que otro hilo termine. Lo usamos cuando necesitamos el trabajo del otro hilo para continuar, por ejemplo, para combinar los resultados de varios hilos o para no cerrar un recurso que aún se está usando.
 
 ```kotlin
 fun main() {
@@ -221,7 +234,7 @@ fun main() {
 }
 ```
 
-También podemos especificar un tiempo máximo de espera:
+También podemos especificar un tiempo máximo de espera. Es útil cuando no queremos que nuestro programa se quede colgado si el otro hilo no termina, por ejemplo, para mostrar un mensaje de error si una operación tarda demasiado. Si se agota el tiempo, no ocurre nada con el otro hilo, que sigue ejecutándose, y `join()` no indica cómo ha ido la espera. Por eso, hay que comprobar con `isAlive` si el hilo ha terminado.
 
 ```kotlin
 fun main() {
@@ -240,7 +253,12 @@ fun main() {
 
 ### Interrupción de hilos
 
-Podemos solicitar la interrupción de un hilo usando `interrupt()`:
+A veces necesitamos detener un hilo antes de que termine, por ejemplo, cuando el usuario pulsa "Cancelar" en una descarga. Un hilo no se puede detener a la fuerza de forma segura: podría estar a mitad de escribir un fichero o de modificar datos compartidos, y los dejaría a medias.
+
+Por eso, la interrupción es **una petición, no una orden**. Con `interrupt()` avisamos al hilo de que debería parar, y es el propio hilo el que decide cómo y cuándo hacerlo, después de dejarlo todo en un estado correcto. El aviso le llega de una de estas dos formas:
+
+- Si está esperando (en `sleep()`, `join()`...), la espera se corta con una `InterruptedException`. Es el caso del siguiente ejemplo, en el que el `catch` es el lugar para limpiar y terminar.
+- Si está trabajando, no le ocurre nada: solo se activa una marca que debe consultar él mismo con `isInterrupted`, como veremos después.
 
 ```kotlin
 import kotlin.concurrent.thread
@@ -267,14 +285,20 @@ fun main() {
 ```
 
 :::tip Verificar interrupciones
-Un hilo debe verificar regularmente si ha sido interrumpido y responder apropiadamente:
+Un hilo que hace un trabajo largo debe verificar regularmente si ha sido interrumpido y responder apropiadamente. Si no lo comprueba nunca, `interrupt()` no tendrá ningún efecto.
+
+Aquí se tratan las dos formas de recibir el aviso: el `while` comprueba la marca mientras el hilo trabaja, y el `catch` recoge la excepción si el aviso llega durante `Thread.sleep(500)`. Hacen falta ambas porque, al lanzarse la excepción, la marca de interrupción se desactiva.
 
 ```kotlin
 thread {
-    while (!Thread.currentThread().isInterrupted) {
-        // Realizar trabajo
-        println("Trabajando...")
-        Thread.sleep(500)
+    try {
+        while (!Thread.currentThread().isInterrupted) {
+            // Realizar trabajo
+            println("Trabajando...")
+            Thread.sleep(500)
+        }
+    } catch (e: InterruptedException) {
+        println("Interrumpido durante la espera")
     }
     println("Hilo interrumpido, finalizando limpiamente")
 }
@@ -283,7 +307,9 @@ thread {
 
 ## Prioridades de hilos
 
-Los hilos pueden tener prioridades de 1 (MIN_PRIORITY) a 10 (MAX_PRIORITY), siendo 5 (NORM_PRIORITY) el valor por defecto:
+Cuando hay más hilos listos que núcleos libres, el planificador tiene que decidir a cuál le toca. La prioridad es la forma de indicarle qué hilos nos importan más. Por ejemplo, en una aplicación de edición de vídeo podríamos dar prioridad alta al hilo que atiende al usuario y prioridad baja al que genera las miniaturas.
+
+Los hilos pueden tener prioridades de 1 (MIN_PRIORITY) a 10 (MAX_PRIORITY), siendo 5 (NORM_PRIORITY) el valor por defecto. En el siguiente ejemplo, no te sorprendas si el hilo de prioridad baja termina primero: las tareas son tan cortas y hay tantos núcleos libres que probablemente no haya competencia.
 
 ```kotlin
 fun main() {
@@ -316,12 +342,16 @@ fun main() {
 ```
 
 :::warning Las prioridades son sugerencias
-Las prioridades son solo sugerencias al planificador del sistema operativo. No garantizan el orden de ejecución y su comportamiento puede variar según el sistema operativo y la carga del sistema.
+Las prioridades son solo sugerencias al planificador del sistema operativo. No garantizan el orden de ejecución y su comportamiento puede variar según el sistema operativo y la carga del sistema. Por eso, nunca deben usarse para que un programa funcione correctamente: si una tarea tiene que ejecutarse antes que otra, hay que sincronizarlas (por ejemplo, con `join()`).
 :::
 
 ## Pools de hilos con ExecutorService
 
-Para aplicaciones que crean muchos hilos, es más eficiente usar pools de hilos:
+Crear un hilo para cada tarea tiene dos problemas. Cada hilo tarda en crearse y ocupa memoria, por lo que no compensa para tareas muy cortas. Y lo que es peor, no hay ningún límite: si un servidor crea un hilo por petición y de repente llegan 50.000, puede quedarse sin memoria.
+
+Un **pool de hilos** soluciona ambos problemas. Es un grupo de hilos ya creados que van cogiendo tareas de una cola: cuando un hilo termina una, en lugar de morir, coge la siguiente. Es como una oficina con cuatro ventanillas: no se contrata a un empleado por cada cliente que llega, sino que los clientes hacen cola y los atiende quien quede libre. Si llegan muchos de golpe, la espera será mayor, pero la oficina no colapsa.
+
+Además, separa dos decisiones: *qué* hay que hacer (la tarea) y *cómo* se ejecuta (cuántos hilos hay). En Java, los pools se manejan con la interfaz `ExecutorService`: en el ejemplo, las 10 tareas se reparten entre 4 hilos, y en la salida veremos que los nombres de los hilos se repiten. Al terminar, hay que llamar a `shutdown()`, porque si no los hilos del pool seguirían esperando tareas y el programa no acabaría.
 
 ```kotlin
 import java.util.concurrent.Executors
@@ -349,6 +379,16 @@ fun main() {
 
 ### Tipos de ExecutorService
 
+El tipo de pool se elige según las tareas que vamos a ejecutar:
+
+| Pool | Cómo funciona | Situación típica |
+|------|---------------|------------------|
+| `newFixedThreadPool(n)` | Siempre `n` hilos; el resto de tareas esperan en una cola | Cálculos, con tantos hilos como núcleos, o limitar el trabajo simultáneo |
+| `newCachedThreadPool()` | Crea hilos cuando hace falta y reutiliza los libres; no tiene límite | Muchas tareas cortas y esporádicas, con el riesgo de crear demasiados hilos si hay un pico |
+| `newSingleThreadExecutor()` | Un único hilo que ejecuta las tareas en orden, de una en una | Tareas que no deben solaparse, como escribir en un fichero de log |
+| `newScheduledThreadPool(n)` | Ejecuta las tareas con retraso o periódicamente | Copias de seguridad programadas o comprobaciones cada cierto tiempo |
+| `newVirtualThreadPerTaskExecutor()` | Un hilo virtual nuevo por cada tarea | Muchísimas tareas que pasan el tiempo esperando E/S (lo vemos a continuación) |
+
 ```kotlin
 import java.util.concurrent.Executors
 
@@ -369,6 +409,8 @@ val virtualExecutor = Executors.newVirtualThreadPerTaskExecutor()
 ```
 
 ### Ejemplo con ScheduledExecutorService
+
+Este tipo de pool evita tener que escribir un hilo con un bucle y un `sleep()` para tareas periódicas, como comprobar cada minuto si un servicio sigue activo. El ejemplo muestra las dos formas de uso: `schedule` ejecuta una tarea una vez tras un retraso, y `scheduleAtFixedRate` la repite con una frecuencia determinada.
 
 ```kotlin
 import java.util.concurrent.Executors
@@ -395,7 +437,11 @@ fun main() {
 
 ## Hilos virtuales (Java 21+)
 
+Un servidor que atiende a muchos clientes pasa la mayor parte del tiempo esperando: a que llegue una petición, a que responda la base de datos... Con hilos normales, cada uno de esos clientes ocupa un hilo del sistema operativo que no está haciendo nada, y esos hilos son demasiado caros para tener cientos de miles.
+
 Desde Java 21, la JVM incluye **hilos virtuales** (*virtual threads*, fruto del proyecto Loom). Son hilos muy ligeros gestionados por la JVM en lugar de por el sistema operativo: se pueden crear cientos de miles sin agotar la memoria, porque muchos hilos virtuales comparten un pequeño grupo de hilos del sistema operativo (llamados *carrier threads*).
+
+Cuando un hilo virtual se queda esperando una operación de E/S, la JVM lo aparta y aprovecha el hilo del sistema operativo para ejecutar otro hilo virtual. Cuando llega la respuesta, lo vuelve a poner en marcha. Es como un camarero que, tras tomar nota, no se queda de pie esperando en la cocina, sino que atiende otras mesas hasta que el plato está listo.
 
 Se usan con la misma API de `Thread`, así que todo lo visto hasta ahora (`join()`, `interrupt()`, sincronización…) sigue siendo válido:
 
@@ -433,17 +479,19 @@ fun main() {
 }
 ```
 
-Con 10.000 hilos de plataforma este programa consumiría muchísima memoria; con hilos virtuales termina en poco más de un segundo.
+Con 10.000 hilos de plataforma este programa consumiría muchísima memoria; con hilos virtuales termina en poco más de un segundo, porque las 10.000 esperas transcurren a la vez sin ocupar hilos del sistema operativo.
 
 :::tip ¿Cuándo usar hilos virtuales?
 - **Sí**: tareas que pasan la mayor parte del tiempo **esperando** E/S (red, ficheros, bases de datos), como un servidor que atiende a muchos clientes.
-- **No aportan ventaja**: tareas intensivas en CPU (cálculos). Para eso el número de hilos útiles está limitado por el número de núcleos y es mejor usar un pool fijo (`newFixedThreadPool`).
-- No hay que reutilizarlos ni meterlos en pools: se crea uno nuevo por tarea.
+- **No aportan ventaja**: tareas intensivas en CPU (cálculos). Para eso el número de hilos útiles está limitado por el número de núcleos y es mejor usar un pool fijo (`newFixedThreadPool`). Un hilo virtual que calcula nunca espera, así que no deja libre el hilo del sistema operativo.
+- No hay que reutilizarlos ni meterlos en pools: se crea uno nuevo por tarea. Los pools existen porque los hilos de plataforma son caros, y crear un hilo virtual es casi tan barato como crear un objeto.
 :::
 
 ## Introducción a las Corrutinas de Kotlin
 
-Las corrutinas son una forma más moderna y eficiente de manejar concurrencia en Kotlin. Aunque profundizaremos más en ellas en una sección posterior, aquí hay una introducción básica:
+Las corrutinas son una forma más moderna y eficiente de manejar concurrencia en Kotlin. Se basan en la misma idea que hemos visto en los hilos virtuales: una tarea que tiene que esperar no debe tener un hilo ocupado. Aunque profundizaremos más en ellas en una sección posterior, aquí hay una introducción básica.
+
+En el ejemplo, las dos corrutinas se ejecutan de forma concurrente, y `delay()` las hace esperar sin bloquear el hilo. Por eso, "Corrutina 2" aparece antes que "Corrutina 1" aunque se haya lanzado después.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -481,6 +529,10 @@ fun main() = runBlocking {
 6. **Considera usar corrutinas**: Para casos de uso modernos en Kotlin
 
 ## Ejemplo práctico: Descarga paralela de archivos
+
+Descargar archivos es un caso en el que los hilos ayudan mucho, porque casi todo el tiempo se pasa esperando a la red. En secuencia, el tiempo total sería la suma de todas las descargas; en paralelo, es aproximadamente lo que tarde la más lenta. Si ejecutas el ejemplo, el tiempo mostrado rondará los 3 segundos como máximo, frente a los 8 de media que tardaría una detrás de otra.
+
+Aquí se crea un hilo por archivo porque son pocos. Si fueran miles, convendría usar un pool o hilos virtuales.
 
 ```kotlin
 import kotlin.concurrent.thread

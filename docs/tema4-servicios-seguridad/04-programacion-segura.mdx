@@ -5,7 +5,7 @@ title: Programación Segura y Criptografía
 
 # Fundamentos de la Programación Segura y Criptografía
 
-La seguridad no es una característica que se añade al final del desarrollo ("una capa extra"), sino que debe integrarse desde el diseño (**Security by Design**). En este apartado exploraremos los conceptos clave para proteger la información y la integridad de nuestros servicios.
+La seguridad no es una característica que se añade al final del desarrollo ("una capa extra"), sino que debe integrarse desde el diseño (**Security by Design**). Igual que en un edificio no se pueden añadir los cimientos cuando ya está construido, decisiones como dónde se guardan las contraseñas son muy difíciles de cambiar cuando la aplicación ya tiene usuarios. En este apartado exploraremos los conceptos clave para proteger la información y la integridad de nuestros servicios.
 
 ## Principios de la Seguridad de la Información (CIA)
 
@@ -13,23 +13,41 @@ Cualquier sistema seguro debe garantizar la tríada CIA:
 
 1.  **Confidencialidad:** La información solo es accesible por personas autorizadas. (Ej. Encriptación).
 2.  **Integridad:** La información no ha sido modificada por terceros no autorizados. (Ej. Hashing, Firmas).
-3.  **Disponibilidad (Availability):** El sistema está operativo para los usuarios legítimos cuando lo necesitan. (Ej. Protección contra DDoS).
+3.  **Disponibilidad (Availability):** El sistema está operativo para los usuarios legítimos cuando lo necesitan. (Ej. Protección contra DDoS, un ataque en el que miles de equipos saturan un servidor con peticiones).
+
+Por ejemplo, pensemos en la historia clínica de un paciente. Se incumple la **confidencialidad** si alguien ajeno puede leerla, la **integridad** si alguien cambia un dato como una alergia y la **disponibilidad** si el médico no puede consultarla en urgencias porque el sistema está caído. Según el caso, una de ellas puede ser la más importante, pero un sistema seguro debe tener en cuenta las tres.
 
 ## Criptografía
 
-La criptografía es la ciencia de cifrar y descifrar información. En programación, utilizamos librerías probadas (como `java.security` y `javax.crypto`) en lugar de inventar nuestros propios algoritmos.
+La criptografía es la ciencia de cifrar y descifrar información. En programación, utilizamos librerías probadas (como `java.security` y `javax.crypto`) en lugar de inventar nuestros propios algoritmos. Un algoritmo casero puede parecer seguro a quien lo escribe y tener debilidades que un experto encontraría enseguida, mientras que los estándares han sido analizados durante años por muchos especialistas.
+
+Las técnicas de este apartado resuelven problemas distintos, y lo primero es tener claro cuál tenemos:
+
+| Necesito... | Técnica | Ejemplo |
+|-------------|---------|---------|
+| Comprobar que un dato no ha cambiado | Hash (SHA-256) | Verificar un fichero descargado |
+| Guardar una contraseña para comprobarla más tarde | Hash lento con *salt* (Argon2, bcrypt, PBKDF2) | Registro e inicio de sesión de usuarios |
+| Ocultar datos que después hay que recuperar | Cifrado simétrico (AES-GCM) | Guardar un fichero cifrado |
+| Comunicarme de forma segura con alguien con quien no comparto una clave | Cifrado híbrido (TLS) | Una conexión HTTPS |
+| Demostrar quién ha creado un documento | Firma digital | Comprobar que una actualización procede de su fabricante |
 
 ### 1. Hashing (Resumen Criptográfico)
 
 Una función hash toma una entrada de cualquier tamaño y devuelve una cadena de longitud fija (hash). Es **unidireccional**: no se puede recuperar el dato original a partir del hash.
 
+Es como la huella dactilar de un dato: es mucho más pequeña que el original, identifica casi con total seguridad a su dueño y, a partir de ella, no se puede reconstruir la persona. Además, la misma entrada siempre produce el mismo hash, y cambiar una sola letra produce uno completamente distinto.
+
+La diferencia con el cifrado es que aquí **no hay vuelta atrás**, y por eso no se usa una clave. Lo cifrado se puede recuperar; lo que se resume con un hash, no. Sirve cuando basta con comparar, y no hace falta conocer el dato original. Por ejemplo, para comprobar que un fichero se ha descargado correctamente, se calcula su hash y se compara con el que publica la web oficial.
+
 - **Uso:** Verificar la integridad de archivos y mensajes, firmas digitales y, con algoritmos específicos, almacenar contraseñas.
 - **Algoritmos:**
-    - **Inseguros (NO USAR):** MD5, SHA-1 (vulnerables a colisiones).
+    - **Inseguros (NO USAR):** MD5, SHA-1 (vulnerables a colisiones). Una **colisión** se produce cuando dos entradas distintas dan el mismo hash. Si se pueden provocar a propósito, un atacante podría sustituir un fichero por otro con el mismo hash.
     - **Seguros:** SHA-256, SHA-512, SHA-3.
 
 :::warning Hash de contraseñas
-SHA-256 es seguro para verificar integridad, pero **no es adecuado por sí solo para guardar contraseñas**, porque es demasiado rápido y permite ataques de fuerza bruta. Para contraseñas se usan funciones lentas con *salt*: **Argon2**, **bcrypt** o **PBKDF2** (ver el apartado de prácticas de programación segura y el ejercicio 1 del tema).
+SHA-256 es seguro para verificar integridad, pero **no es adecuado por sí solo para guardar contraseñas**, porque es demasiado rápido y permite ataques de fuerza bruta (probar miles de millones de contraseñas por segundo hasta dar con el mismo hash). Para contraseñas se usan funciones lentas con *salt*: **Argon2**, **bcrypt** o **PBKDF2** (ver el apartado de prácticas de programación segura y el ejercicio 1 del tema).
+
+El **salt** es un valor aleatorio distinto para cada usuario, que se combina con la contraseña antes de calcular el hash. Así, dos usuarios con la misma contraseña tienen hashes distintos, y un atacante no puede aprovechar tablas de hashes ya calculadas. No es secreto: se guarda junto al hash.
 :::
 
 ```kotlin
@@ -56,6 +74,10 @@ Utiliza la **misma clave** tanto para cifrar como para descifrar.
 - **Ventaja:** Es muy rápido. Ideal para cifrar grandes volúmenes de datos.
 - **Desventaja:** El problema de la distribución de claves. ¿Cómo le envío la clave al receptor sin que nadie la intercepte?
 - **Algoritmos:** AES (Advanced Encryption Standard) es el estándar actual.
+
+Es como una caja fuerte con una sola llave, de la que tienen una copia todas las personas autorizadas. Encaja bien cuando quien cifra y quien descifra ya comparten la clave de algún modo, como una aplicación que cifra sus propios ficheros, o una vez que dos equipos ya la han acordado de forma segura.
+
+En el ejemplo, cada cifrado utiliza un **IV** (vector de inicialización), un valor aleatorio distinto cada vez. Sin él, cifrar dos veces el mismo mensaje con la misma clave produciría el mismo resultado, y alguien que observara el tráfico podría deducir que los mensajes se repiten.
 
 ```kotlin
 import java.security.SecureRandom
@@ -99,14 +121,20 @@ Utiliza un par de claves matemáticas relacionadas:
 - **Clave Pública:** Se comparte con todo el mundo. Se usa para **cifrar** mensajes destinados al propietario.
 - **Clave Privada:** Se mantiene en secreto absoluto. Se usa para **descifrar** los mensajes.
 
+Es como un buzón: cualquiera puede echar una carta por la ranura (clave pública), pero solo quien tiene la llave puede abrirlo y leerlas (clave privada). Así, para que alguien nos envíe algo en secreto, no hace falta compartir ningún secreto previamente. Se puede publicar la clave pública sin ningún riesgo.
+
 También funciona a la inversa para **Firmas Digitales**:
 - Se firma con la Privada -> Se verifica con la Pública (garantiza autenticidad y no repudio).
 
+Como solo el propietario tiene la clave privada, una firma válida demuestra que el documento procede de él y que no ha cambiado desde que lo firmó (**autenticidad**), y además no puede negar haberlo firmado (**no repudio**). Un hash por sí solo no da esta garantía, porque cualquiera podría modificar el documento y calcular un hash nuevo. Se usa, por ejemplo, para comprobar que una actualización de software procede realmente de su fabricante.
+
 - **Ventaja:** Resuelve el problema del intercambio de claves.
 - **Desventaja:** Es computacionalmente muy lento.
-- **Algoritmos:** RSA (con claves de al menos 2048 bits), ECC (Curva Elíptica: ECDSA, Ed25519, X25519).
+- **Algoritmos:** RSA (con claves de al menos 2048 bits), que sirve para cifrar y para firmar, y ECC (Curva Elíptica), con algoritmos específicos para cada tarea: ECDSA y Ed25519 para firmar, y X25519 para acordar claves.
 
 **Ejemplo de firma digital con Ed25519 (disponible desde Java 15):**
+
+En este ejemplo, la primera verificación es correcta, pero la segunda falla porque basta con cambiar una cifra del documento para que la firma deje de ser válida.
 
 ```kotlin
 import java.security.KeyPairGenerator
@@ -138,8 +166,10 @@ fun main() {
 
 ### 4. Cifrado Híbrido (SSL/TLS)
 
+El cifrado simétrico es rápido, pero no permite compartir la clave de forma segura. El asimétrico lo permite, pero es demasiado lento para cifrar todos los datos. La solución es aprovechar lo mejor de cada uno: usar el asimétrico solo al principio, para acordar una clave, y el simétrico para todo lo demás. Es como enviar por un mensajero de confianza la llave de una caja fuerte, y a partir de ahí intercambiar todos los documentos en esa caja.
+
 En la práctica (como en HTTPS), se combinan ambos mundos:
-1.  Al principio de la conexión (*handshake*) se usa **criptografía asimétrica**: el servidor demuestra su identidad con su certificado y su firma (RSA/ECDSA), y ambas partes acuerdan una clave de sesión temporal mediante un intercambio **Diffie-Hellman de curva elíptica (ECDHE)**. En TLS 1.3 este es el único mecanismo permitido, porque garantiza el **secreto hacia adelante** (*forward secrecy*): aunque en el futuro se robe la clave privada del servidor, no se podrán descifrar las comunicaciones pasadas.
+1.  Al principio de la conexión (*handshake*) se usa **criptografía asimétrica**: el servidor demuestra su identidad con su certificado y su firma (RSA/ECDSA), y ambas partes acuerdan una clave de sesión temporal mediante un intercambio **Diffie-Hellman de curva elíptica (ECDHE)**. TLS 1.3 solo permite intercambios de este tipo, con claves temporales, porque garantizan el **secreto hacia adelante** (*forward secrecy*): aunque en el futuro se robe la clave privada del servidor, no se podrán descifrar las comunicaciones pasadas.
 2.  Una vez acordada la clave, se usa **Cifrado Simétrico** (AES-GCM o ChaCha20-Poly1305) para transmitir los datos de la sesión a alta velocidad.
 
 ## Prácticas de Programación Segura
@@ -147,12 +177,16 @@ En la práctica (como en HTTPS), se combinan ambos mundos:
 Más allá de la criptografía, debemos proteger nuestro código de vulnerabilidades comunes:
 
 1.  **Validación de Entradas:** NUNCA confiar en los datos que vienen del usuario.
-    - Evitar **Inyección SQL**: Usar PreparedStatements.
-    - Evitar **XSS (Cross-Site Scripting)**: Escapar caracteres especiales en HTML.
-2.  **Principio de Mínimo Privilegio:** El servicio debe ejecutarse con los permisos mínimos necesarios en el sistema operativo (no como root/admin).
-3.  **Gestión de Errores:** No mostrar trazas de error (stack traces) al usuario final, ya que revelan información sobre la estructura interna del sistema.
-4.  **Almacenamiento de Contraseñas:** NUNCA guardar contraseñas en texto plano ni con un hash rápido (MD5, SHA-256…). Usar algoritmos de hash lentos con "salt" (como Argon2, bcrypt o PBKDF2) para dificultar los ataques de fuerza bruta. El JDK incluye PBKDF2 (`SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")`); para Argon2 o bcrypt hay que usar librerías externas como Bouncy Castle o Spring Security Crypto.
-5.  **Secretos fuera del código:** Las contraseñas, claves de API y claves de cifrado no se escriben en el código fuente ni se suben al repositorio. Se leen de variables de entorno, ficheros de configuración excluidos de Git (`.gitignore`) o almacenes de secretos.
+    - Evitar **Inyección SQL**: Usar PreparedStatements. Si se construye una consulta uniendo textos, un usuario podría escribir `' OR '1'='1` en un formulario y cambiar el significado de la consulta, por ejemplo, para entrar sin contraseña. Un `PreparedStatement` envía la consulta y los datos por separado, de modo que lo que escribe el usuario siempre se trata como un dato, nunca como código.
+    - Evitar **XSS (Cross-Site Scripting)**: Escapar caracteres especiales en HTML. Si una web muestra tal cual un comentario que contiene una etiqueta `<script>`, el navegador de cada visitante ejecutará ese código, que podría robar su sesión. Al escaparlo, se muestra como texto.
+2.  **Principio de Mínimo Privilegio:** El servicio debe ejecutarse con los permisos mínimos necesarios en el sistema operativo (no como root/admin). Así se limita el daño: si un atacante toma el control de un servidor web sin privilegios, no podrá modificar el resto del sistema.
+3.  **Gestión de Errores:** No mostrar trazas de error (stack traces) al usuario final, ya que revelan información sobre la estructura interna del sistema, como las librerías utilizadas y sus versiones, lo cual ayuda a buscar vulnerabilidades. El detalle se guarda en el log y al usuario se le muestra un mensaje genérico.
+4.  **Almacenamiento de Contraseñas:** NUNCA guardar contraseñas en texto plano ni con un hash rápido (MD5, SHA-256…). Usar algoritmos de hash lentos con "salt" (como Argon2, bcrypt o PBKDF2) para dificultar los ataques de fuerza bruta. El JDK incluye PBKDF2 (`SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")`); para Argon2 o bcrypt hay que usar librerías externas como Bouncy Castle o Spring Security Crypto. Para un usuario, que el inicio de sesión tarde una fracción de segundo más no supone nada, pero a un atacante que debe probar miles de millones de contraseñas le resulta inviable.
+5.  **Secretos fuera del código:** Las contraseñas, claves de API y claves de cifrado no se escriben en el código fuente ni se suben al repositorio. Se leen de variables de entorno, ficheros de configuración excluidos de Git (`.gitignore`) o almacenes de secretos. Una clave subida a un repositorio público puede ser encontrada por programas automáticos en poco tiempo, y borrarla después no basta, porque sigue en el historial de Git.
+
+El siguiente pseudocódigo muestra cómo se guarda y se comprueba una contraseña. La contraseña original no se guarda nunca: al iniciar sesión, se calcula el hash de lo que escribe el usuario, con el mismo salt, y se compara con el guardado. Por eso, cuando una web segura te permite recuperar el acceso, te pide crear una contraseña nueva: ni ella misma conoce la tuya.
+
+La comparación se hace en tiempo constante porque una comparación normal se detiene en el primer byte distinto, y midiendo cuánto tarda la respuesta, un atacante podría obtener pistas.
 
 ```kotlin
 // Ejemplo conceptual de verificación de password (pseudocódigo)

@@ -9,7 +9,15 @@ El desarrollo de aplicaciones seguras no termina al escribir el código. La fase
 
 ## Depuración de Servicios Seguros
 
-Depurar aplicaciones que usan SSL/TLS o criptografía es más complejo que depurar texto plano, precisamente porque los datos son ilegibles en tránsito.
+Depurar aplicaciones que usan SSL/TLS o criptografía es más complejo que depurar texto plano, precisamente porque los datos son ilegibles en tránsito. Lo mismo que protege la comunicación impide comprobar con `nc` o Wireshark lo que se está enviando. Además, los errores de seguridad suelen dar poca información, de forma deliberada, para no dar pistas a un atacante.
+
+La herramienta depende del punto en el que se encuentra el problema:
+
+| Situación | Herramienta |
+|-----------|-------------|
+| Mi programa Java no consigue conectar y da un error de TLS | Logs de depuración de la JVM |
+| Quiero ver qué certificado ofrece un servidor, sin mi programa de por medio | OpenSSL |
+| La conexión funciona, pero quiero ver los datos que se intercambian | Wireshark con claves de sesión |
 
 ### 1. Depuración de SSL/TLS en la JVM
 
@@ -18,12 +26,14 @@ Java proporciona una propiedad del sistema muy potente para ver qué está ocurr
 - **Activar logs de depuración:** Añadir `-Djavax.net.debug=ssl:handshake` a los argumentos de la VM al ejecutar el programa (con `-Djavax.net.debug=all` se muestra todo, pero la salida es enorme).
 - **Qué buscar en los logs:**
     - `trustStore is: ...`: Verifica que está cargando el almacén de confianza correcto.
-    - `ignore cert: ...`: Si el certificado es rechazado.
-    - `Cipher Suite: ...`: Qué algoritmo de cifrado se ha negociado.
+    - `Negotiated protocol version: ...`: Qué versión de TLS se ha acordado.
+    - `"cipher suite"`: Qué algoritmo de cifrado se ha negociado (en el mensaje `ServerHello`).
+
+El error más habitual al empezar es `PKIX path building failed`. Significa que el cliente no ha podido relacionar el certificado del servidor con ninguna entidad de confianza. Lo normal es que falte el certificado en el truststore o que se esté cargando otro truststore, y eso es justo lo que ayuda a comprobar la primera línea de la lista anterior.
 
 ### 2. Herramientas Externas: OpenSSL
 
-`openssl` es la navaja suiza para depurar certificados desde la línea de comandos.
+`openssl` es la navaja suiza para depurar certificados desde la línea de comandos. Al ser independiente de nuestro programa, sirve para aislar el problema: si `openssl` tampoco recibe un certificado correcto, el fallo está en el servidor, y si lo recibe, conviene revisar la configuración del cliente.
 
 - **Verificar un servidor remoto:**
   ```bash
@@ -33,7 +43,7 @@ Java proporciona una propiedad del sistema muy potente para ver qué está ocurr
 
 ### 3. Wireshark con Claves de Sesión
 
-Wireshark por defecto no puede leer tráfico TLS. Sin embargo, si la aplicación vuelca las claves de sesión a un archivo (formato *SSLKEYLOGFILE*), Wireshark puede usarlas para descifrar el tráfico capturado (en *Preferencias → Protocols → TLS → (Pre)-Master-Secret log filename*).
+Wireshark por defecto no puede leer tráfico TLS. Ni siquiera tener la clave privada del servidor ayudaría, ya que, como vimos, las claves de sesión son temporales gracias al secreto hacia adelante. Sin embargo, si la aplicación vuelca las claves de sesión a un archivo (formato *SSLKEYLOGFILE*), Wireshark puede usarlas para descifrar el tráfico capturado (en *Preferencias → Protocols → TLS → (Pre)-Master-Secret log filename*).
 
 Los navegadores y herramientas como `curl` escriben ese fichero si se define la variable de entorno `SSLKEYLOGFILE`. La JVM no tiene esta opción de forma nativa, pero se puede conseguir añadiendo un agente Java como [jSSLKeyLog](https://github.com/jsslkeylog/jsslkeylog) al arrancar el programa.
 
@@ -45,12 +55,14 @@ Un fichero de claves de sesión permite descifrar todas las comunicaciones captu
 
 La seguridad por oscuridad (esperar que nadie encuentre el fallo porque no saben cómo funciona) no funciona. Debemos documentar claramente nuestras políticas.
 
+Es como una cerradura: su seguridad no debe depender de que nadie sepa cómo está hecha, sino de que nadie tenga la llave. AES es un algoritmo público y sigue siendo seguro, porque lo secreto es la clave. Por tanto, documentar cómo funciona un sistema no lo debilita. Además, si solo una persona sabe cómo se gestionan las claves, ¿qué ocurrirá cuando deje la empresa o haya que actuar con rapidez ante un incidente?
+
 ### 1. Documentación de Políticas de Seguridad
 
 Debemos especificar:
-- **Algoritmos usados:** "Se usa AES-256 para datos en reposo y TLS 1.3 para datos en tránsito".
-- **Gestión de claves:** "¿Dónde se guardan las claves privadas? ¿Quién tiene acceso? ¿Cada cuánto rotan?".
-- **Roles y Permisos:** Matriz de qué roles tienen acceso a qué recursos.
+- **Algoritmos usados:** "Se usa AES-256 para datos en reposo y TLS 1.3 para datos en tránsito". Si se descubre una vulnerabilidad en un algoritmo, se podrá saber de inmediato si nos afecta.
+- **Gestión de claves:** "¿Dónde se guardan las claves privadas? ¿Quién tiene acceso? ¿Cada cuánto rotan?". Si una clave se filtra, hay que saber qué pasos seguir para sustituirla.
+- **Roles y Permisos:** Matriz de qué roles tienen acceso a qué recursos. Permite revisar si alguien tiene más permisos de los necesarios.
 
 ### 2. Análisis de Vulnerabilidades (SAST/DAST)
 
@@ -60,8 +72,10 @@ Es recomendable integrar herramientas automáticas en nuestro flujo de trabajo:
 - **DAST (Dynamic Application Security Testing):** Atacan la aplicación en ejecución (ej. `ZAP`, antes conocido como OWASP ZAP).
     - Detecta: Cabeceras de seguridad faltantes, configuraciones SSL débiles.
 
+Se complementan porque miran cosas diferentes. El análisis estático es como revisar los planos de un edificio: se puede hacer en cada cambio de código, antes de que el programa funcione, pero no ve cómo está configurado el servidor real. El dinámico es como intentar forzar las puertas del edificio ya construido: encuentra problemas de configuración reales, pero requiere tener la aplicación en marcha y no indica en qué línea está el fallo. Lo habitual es lanzar el análisis estático con cada cambio y el dinámico sobre un entorno de pruebas.
+
 ## Buenas Prácticas Finales
 
-1.  **Mantener dependencias actualizadas:** Muchas brechas de seguridad vienen por usar librerías antiguas con vulnerabilidades conocidas (CVEs). Usar herramientas como `OWASP Dependency Check`.
-2.  **Logs Seguros:** Asegurarse de que al depurar **NO** se escriban en los logs datos sensibles como contraseñas, tokens o números de tarjeta de crédito.
-3.  **Fail Safe:** Si algo falla en el módulo de seguridad, el sistema debe bloquearse (denegar acceso), no abrirse. "Por defecto, denegar".
+1.  **Mantener dependencias actualizadas:** Muchas brechas de seguridad vienen por usar librerías antiguas con vulnerabilidades conocidas (CVEs). Usar herramientas como `OWASP Dependency Check`. Nuestro código puede ser impecable y que el fallo esté en una librería que usamos, y una vez publicada una vulnerabilidad, los atacantes empiezan a buscar sistemas sin actualizar.
+2.  **Logs Seguros:** Asegurarse de que al depurar **NO** se escriban en los logs datos sensibles como contraseñas, tokens o números de tarjeta de crédito. Los logs suelen estar menos protegidos que la base de datos y los lee más gente, por lo que un log descuidado puede anular el resto de medidas.
+3.  **Fail Safe:** Si algo falla en el módulo de seguridad, el sistema debe bloquearse (denegar acceso), no abrirse. "Por defecto, denegar". Por ejemplo, si no se puede conectar con el servicio que comprueba los permisos, hay que denegar la petición, y no dejarla pasar por si acaso. Un usuario legítimo que tiene que reintentar es una molestia menor que un acceso no autorizado.

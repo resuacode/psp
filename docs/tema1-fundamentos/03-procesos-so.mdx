@@ -11,11 +11,13 @@ Antes de seguir hablando de programación concurrente y entornos paralelos, es i
 
 Un proceso es un programa en ejecución, que incluye el código del programa, sus datos y su estado de ejecución. Los sistemas operativos modernos permiten la ejecución de múltiples procesos de manera concurrente, lo que significa que varios procesos pueden estar en ejecución al mismo tiempo.
 
+La diferencia entre programa y proceso es como la que hay entre una receta y el acto de cocinarla: la receta es un texto que no hace nada por sí solo, y cocinarla requiere un cocinero, ingredientes y tiempo. Del mismo modo, un programa es un fichero en el disco y, al ejecutarlo, se convierte en un proceso que ocupa memoria y usa la CPU. Por eso, también se puede cocinar la misma receta varias veces a la vez.
+
 En el contexto de un sistema operativo podemos hablar de la gestión de procesos, que incluye la creación, planificación y terminación de procesos.  
 
-Un proceso a nivel de sistema operativo se refiere a una instancia de un programa en ejecución, que tiene su propio espacio de direcciones y recursos asignados.
+Un proceso a nivel de sistema operativo se refiere a una instancia de un programa en ejecución, que tiene su propio espacio de direcciones y recursos asignados. Esto significa que un proceso no puede acceder a la memoria de otro, por lo que, si uno falla, no estropea los datos de los demás.
 
-Un mismo programa puede tener múltiples instancias en ejecución, cada una de las cuales se considera un proceso separado. Por ejemplo, un navegador web puede tener múltiples ventanas o pestañas abiertas, cada una de las cuales se ejecuta como un proceso independiente.    
+Un mismo programa puede tener múltiples instancias en ejecución, cada una de las cuales se considera un proceso separado. Por ejemplo, un navegador web puede tener múltiples ventanas o pestañas abiertas, cada una de las cuales se ejecuta como un proceso independiente. Gracias a eso, si una página se cuelga, normalmente se cierra su pestaña y las demás siguen funcionando.
 
 En Windows podemos utilizar el Administrador de tareas para ver y gestionar los procesos en ejecución. Este herramienta nos permite ver información detallada sobre cada proceso, como su uso de CPU y memoria, y nos permite finalizar procesos que no responden.  
 
@@ -25,6 +27,8 @@ En sistemas Linux también podemos utilizar herramientas como `top` o `htop` par
 
 Los subprocesos, o hilos de ejecución, son unidades más pequeñas dentro de un proceso. Un proceso puede contener múltiples subprocesos que comparten el mismo espacio de direcciones y recursos, pero que se ejecutan de manera independiente. Esto permite una mayor eficiencia y una mejor utilización de los recursos del sistema.
 
+Crear un subproceso es mucho más barato que crear un proceso, porque no hay que reservar un espacio de memoria nuevo, y compartir datos es tan fácil como acceder a la misma variable. A cambio, se pierde aislamiento: un error grave en un subproceso puede afectar a todo el proceso. Lo estudiaremos en profundidad en el Tema 2.
+
 Los subprocesos son especialmente útiles en aplicaciones que requieren realizar múltiples tareas simultáneamente, como servidores web que manejan múltiples conexiones de clientes al mismo tiempo. Al utilizar subprocesos, un servidor puede atender a varios clientes sin bloquearse en una sola tarea.
 
 Los subprocesos también son utilizados en aplicaciones de procesamiento de datos, donde se pueden dividir tareas grandes en subtareas más pequeñas que se pueden ejecutar en paralelo. Esto puede mejorar significativamente el rendimiento y la capacidad de respuesta de la aplicación.
@@ -33,7 +37,7 @@ Los subprocesos también son utilizados en aplicaciones de procesamiento de dato
 
 Cuando hablamos de procesos y subprocesos, también es importante mencionar los ejecutables y servicios en un sistema operativo. Un ejecutable es un archivo que contiene un programa que puede ser ejecutado por el sistema operativo. Cuando un ejecutable se inicia, se crea un nuevo proceso en el sistema.
 
-Los servicios, por otro lado, son procesos en segundo plano que se ejecutan sin la intervención directa del usuario. Estos procesos suelen proporcionar funcionalidades esenciales al sistema operativo o a otras aplicaciones. Por ejemplo, un servicio de impresión puede gestionar las tareas de impresión en segundo plano, permitiendo que los usuarios sigan trabajando en otras tareas mientras se imprimen documentos.
+Los servicios, por otro lado, son procesos en segundo plano que se ejecutan sin la intervención directa del usuario. Estos procesos suelen proporcionar funcionalidades esenciales al sistema operativo o a otras aplicaciones. Por ejemplo, un servicio de impresión puede gestionar las tareas de impresión en segundo plano, permitiendo que los usuarios sigan trabajando en otras tareas mientras se imprimen documentos. Suelen arrancar con el sistema y estar siempre disponibles, sin ventana ni nadie que los abra. Un servidor web o una base de datos son otros ejemplos habituales. En cambio, una aplicación como un editor de texto la abre el usuario cuando la necesita y la cierra al terminar.
 
 En resumen, los procesos y subprocesos son fundamentales para la ejecución de programas en un sistema operativo, y los ejecutables y servicios son componentes clave en esta arquitectura.
 
@@ -49,6 +53,13 @@ Un proceso puede encontrarse en diferentes estados a lo largo de su ciclo de vid
 
 Estos estados pueden variar ligeramente entre diferentes sistemas operativos, pero en general, representan el ciclo de vida de un proceso en un sistema operativo.
 
+Es importante distinguir **Listo** de **Bloqueado**, porque ambos implican que el proceso no se está ejecutando, pero por motivos muy distintos:
+
+- Un proceso **listo** podría ejecutarse ahora mismo, pero la CPU la está usando otro. Lo único que necesita es que le toque el turno.
+- Un proceso **bloqueado** no podría avanzar aunque la CPU estuviera libre, porque espera algo externo: que el usuario pulse una tecla, que el disco devuelva unos datos o que llegue un mensaje por la red.
+
+Es como la cola de un médico. Quien espera en la sala y ya está preparado está *listo*. Si el médico le pide un análisis y le manda a esperar el resultado, está *bloqueado*: de nada le sirve que la consulta quede libre hasta tener ese resultado. Y cuando lo tiene, no entra directamente, sino que vuelve a la sala de espera (*listo*) hasta que le llegue el turno.
+
 Podríamos representar las transiciones de un estado a otro de la siguiente forma:
 
 ```mermaid
@@ -62,7 +73,7 @@ flowchart LR
     A["Nuevo"] --> B["Listo"]
     B --> C["En ejecución"]
     C --> D["Bloqueado"] & E["Terminado"] & B
-    D L_D_C_0@--> C & B
+    D --> B
     style A stroke:#00C853,stroke-width:4px,stroke-dasharray: 0
     style B stroke:#2962FF,stroke-width:4px,stroke-dasharray: 0
     style C stroke:#FFD600,stroke-width:4px,stroke-dasharray: 0
@@ -72,38 +83,51 @@ flowchart LR
     linkStyle 1 stroke:#FFD600,fill:none
     linkStyle 2 stroke:#D50000,fill:none
     linkStyle 4 stroke:#2962FF,fill:none
-    linkStyle 5 stroke:#FFD600,fill:none
-    linkStyle 6 stroke:#2962FF,fill:none
-    L_D_C_0@{ animation: none }
+    linkStyle 5 stroke:#2962FF,fill:none
 
 
 ```
 
+El diagrama se lee así:
+
+- **Nuevo → Listo**: el proceso ya está preparado y entra en la cola.
+- **Listo → En ejecución**: el planificador le asigna la CPU.
+- **En ejecución → Listo**: se le acaba su turno y tiene que dejar paso a otro, aunque aún tenga trabajo por hacer.
+- **En ejecución → Bloqueado**: necesita algo que todavía no está disponible, como leer un fichero.
+- **Bloqueado → Listo**: lo que esperaba ya ha llegado, y vuelve a la cola hasta que le toque.
+- **En ejecución → Terminado**: ha acabado su trabajo.
+
 ### Algoritmos de planificación
 
-Cuando varios procesos compiten por el mismo recurso, el sistema operativo debe decidir cuál de ellos obtiene acceso al recurso y por cuánto tiempo. Este proceso de toma de decisiones se conoce como planificación de procesos.
+Normalmente hay muchos más procesos que núcleos. Cuando varios procesos compiten por el mismo recurso, el sistema operativo debe decidir cuál de ellos obtiene acceso al recurso y por cuánto tiempo. Este proceso de toma de decisiones se conoce como planificación de procesos.
+
+No existe un algoritmo perfecto, porque hay objetivos que se contradicen: un móvil necesita responder enseguida al dedo del usuario, mientras que un sistema que procesa nóminas por la noche solo necesita terminar cuanto antes el trabajo total.
 
 Existen varios algoritmos de planificación que se pueden utilizar, cada uno con sus propias ventajas y desventajas. Algunos de los algoritmos de planificación más comunes son:
 
-- **FIFO (First In, First Out)**: Este algoritmo asigna el recurso al primer proceso que lo solicita. Es simple de implementar, pero puede llevar a tiempos de espera largos para procesos que llegan más tarde.
+- **FIFO (First In, First Out)**: Este algoritmo asigna el recurso al primer proceso que lo solicita. Es simple de implementar, pero puede llevar a tiempos de espera largos para procesos que llegan más tarde. Es como la cola de un supermercado: si delante hay un carro lleno, quien solo lleva una barra de pan tiene que esperar. Encaja en procesos por lotes, en los que no importa cuándo termina cada tarea.
 
-- **LIFO (Last In, First Out)**: Este algoritmo asigna el recurso al último proceso que lo solicitó. Es útil en situaciones donde los procesos más recientes son más importantes, pero puede llevar a la inanición de procesos más antiguos.
+- **LIFO (Last In, First Out)**: Este algoritmo asigna el recurso al último proceso que lo solicitó. Es útil en situaciones donde los procesos más recientes son más importantes, pero puede llevar a la inanición de procesos más antiguos. Es como una pila de platos: siempre se coge el de arriba, y el de abajo puede no llegar a usarse.
 
-- **Round Robin**: Este algoritmo asigna un tiempo fijo de CPU a cada proceso en una cola. Cuando un proceso agota su tiempo, se coloca al final de la cola y se le asigna el CPU al siguiente proceso. Esto permite una mejor respuesta para procesos interactivos, pero puede ser ineficiente para procesos de larga duración.
+- **Round Robin**: Este algoritmo asigna un tiempo fijo de CPU a cada proceso en una cola. Cuando un proceso agota su tiempo, se coloca al final de la cola y se le asigna el CPU al siguiente proceso. Esto permite una mejor respuesta para procesos interactivos, pero puede ser ineficiente para procesos de larga duración. Es como un profesor que atiende a sus alumnos cinco minutos a cada uno: nadie espera mucho, aunque resolver una duda larga requiere varias vueltas. Es adecuado para los equipos de escritorio, donde muchas aplicaciones deben parecer activas a la vez.
 
-- **Prioridad**: Este algoritmo asigna recursos a procesos en función de su prioridad. Los procesos de mayor prioridad obtienen acceso al recurso antes que los de menor prioridad. Esto puede llevar a la inanición de procesos de baja prioridad si siempre hay procesos de alta prioridad en la cola.
+- **Prioridad**: Este algoritmo asigna recursos a procesos en función de su prioridad. Los procesos de mayor prioridad obtienen acceso al recurso antes que los de menor prioridad. Esto puede llevar a la inanición de procesos de baja prioridad si siempre hay procesos de alta prioridad en la cola. Es como las urgencias de un hospital: se atiende antes al caso más grave, pero alguien con una dolencia leve puede esperar horas. Encaja cuando unas tareas son realmente más importantes que otras, como atender al usuario frente a una copia de seguridad.
 
-- **SJF (Shortest Job First)**: Este algoritmo asigna el recurso al proceso con el tiempo de ejecución más corto. Esto puede mejorar la eficiencia general del sistema, pero requiere conocer el tiempo de ejecución de los procesos de antemano, lo cual no siempre es posible.
+- **SJF (Shortest Job First)**: Este algoritmo asigna el recurso al proceso con el tiempo de ejecución más corto. Esto puede mejorar la eficiencia general del sistema, pero requiere conocer el tiempo de ejecución de los procesos de antemano, lo cual no siempre es posible. Es como dejar pasar en la caja a quien lleva solo una barra de pan: el tiempo de espera medio baja. Puede usarse cuando se sabe cuánto va a tardar cada trabajo, como en tareas repetitivas que ya se han ejecutado antes.
 
-- **Multilevel Queue**: Este algoritmo organiza los procesos en diferentes colas según su prioridad. Cada cola puede tener su propio algoritmo de planificación, lo que permite una mayor flexibilidad en la gestión de procesos.   
+- **Multilevel Queue**: Este algoritmo organiza los procesos en diferentes colas según su prioridad. Cada cola puede tener su propio algoritmo de planificación, lo que permite una mayor flexibilidad en la gestión de procesos. Por ejemplo, las aplicaciones interactivas pueden ir en una cola de alta prioridad con Round Robin, y los trabajos por lotes en otra de baja prioridad con FIFO.
 
 Cada uno de estos algoritmos tiene sus propias características y es adecuado para diferentes tipos de sistemas y cargas de trabajo. La elección del algoritmo de planificación adecuado es crucial para garantizar un rendimiento óptimo del sistema.
 
-Un mismo proceso puede tener varias **ráfagas** de CPU, es decir, puede ser interrumpido y reanudado varias veces durante su ejecución. Las razones por las cuales un proceso puede necesitar un cierto tiempo de bloqueo pueden ser como que necesite realizar **operaciones de entrada/salida** o esperar la finalización de otro proceso.    
+:::tip ¿Qué es la inanición?
+Se llama **inanición** a la situación en la que un proceso nunca llega a ejecutarse, porque siempre hay otros por delante. Está preparado, pero no le llega el turno.
+:::
+
+Un mismo proceso puede tener varias **ráfagas** de CPU, es decir, periodos en los que usa el procesador, separados por esperas. Las razones por las cuales un proceso puede necesitar un cierto tiempo de bloqueo pueden ser como que necesite realizar **operaciones de entrada/salida** o esperar la finalización de otro proceso. Por ejemplo, un programa que lee un fichero y lo procesa alterna ráfagas de CPU (procesar un bloque) con bloqueos (esperar a que el disco entregue el siguiente).
 
 :::info El concepto de Quantum
 
-El **quantum** es el tiempo máximo que un proceso puede utilizar el CPU antes de ser interrumpido y colocado de nuevo en la cola de listos. Este concepto es fundamental en algoritmos de planificación como Round Robin, donde se asigna un quantum fijo a cada proceso. La elección de un quantum adecuado es importante: un quantum muy corto puede llevar a una alta sobrecarga de conmutación de contexto, mientras que un quantum muy largo puede hacer que los procesos interactivos se sientan lentos.
+El **quantum** es el tiempo máximo que un proceso puede utilizar el CPU antes de ser interrumpido y colocado de nuevo en la cola de listos. Este concepto es fundamental en algoritmos de planificación como Round Robin, donde se asigna un quantum fijo a cada proceso. La elección de un quantum adecuado es importante: un quantum muy corto puede llevar a una alta sobrecarga de conmutación de contexto (el trabajo de guardar el estado de un proceso y cargar el del siguiente), mientras que un quantum muy largo puede hacer que los procesos interactivos se sientan lentos.
 
 Algunos algoritmos de planificación utilizan el concepto de quantum para gestionar el tiempo de CPU de manera más eficiente. Por ejemplo, en el algoritmo Round Robin, se asigna un quantum fijo a cada proceso, lo que garantiza que todos los procesos tengan la oportunidad de ejecutarse en un tiempo razonable. Esto es especialmente útil en sistemas interactivos, donde la capacidad de respuesta es crucial.   
 
@@ -111,7 +135,9 @@ Algunos algoritmos de planificación utilizan el concepto de quantum para gestio
 
 :::warning Algoritmos de planificación expropiativos o no expropiativos
 
-Los algoritmos de planificación pueden ser **expropiativos** o **no expropiativos**. Los algoritmos expropiativos permiten que un proceso en ejecución sea interrumpido para dar paso a otro proceso de mayor prioridad. Por otro lado, los algoritmos no expropiativos no permiten que un proceso en ejecución sea interrumpido; debe completar su tiempo de CPU antes de que otro proceso pueda ejecutarse.   
+Los algoritmos de planificación pueden ser **expropiativos** o **no expropiativos**. Los algoritmos expropiativos permiten que un proceso en ejecución sea interrumpido para dar paso a otro proceso, por ejemplo, porque se le acaba el quantum o porque llega otro de mayor prioridad. Por otro lado, los algoritmos no expropiativos no permiten que un proceso en ejecución sea interrumpido; debe completar su tiempo de CPU antes de que otro proceso pueda ejecutarse.
+
+Round Robin es expropiativo, mientras que FIFO es no expropiativo. La diferencia se nota en el día a día: con un planificador no expropiativo, un programa con un bucle infinito acapararía la CPU y el resto del sistema dejaría de responder. Por eso, los sistemas operativos de escritorio y móviles actuales son expropiativos.
 
 :::
 
@@ -126,6 +152,17 @@ Existen diversos programas y comandos para la gestión y monitorización de proc
 - **macOS**: El Monitor de Actividad proporciona una interfaz gráfica para gestionar procesos. También se pueden utilizar comandos similares a los de Linux en la terminal.
 
 Estas herramientas son esenciales para los administradores de sistemas y los desarrolladores, ya que permiten identificar y resolver problemas relacionados con el rendimiento de los procesos.
+
+Esta tabla recoge qué herramienta usar según la situación:
+
+| Situación | Windows | Linux |
+|-----------|---------|-------|
+| El equipo va lento y quiero ver qué lo está causando | Administrador de tareas | `top` o `htop` |
+| Necesito una lista para guardarla o procesarla en un script | `tasklist` | `ps` |
+| Una aplicación no responde y conozco su PID | `taskkill /pid` | `kill` |
+| Quiero cerrar un programa por su nombre | `taskkill /im` | `pkill` o `killall` |
+| Quiero lanzar una tarea pesada sin que afecte al resto | Administrador de tareas (cambiar la prioridad) | `nice` |
+| Ya está en marcha una tarea que consume demasiado | Administrador de tareas (cambiar la prioridad) | `renice` |
 
 #### Administrador de tareas
 
@@ -143,7 +180,7 @@ Con el comando ``tasklist``podemos ver una lista de todos los procesos en ejecuc
 
 Contiene las siguientes opciones: 
 
-- **/s**: Muestra información sobre los procesos en todos los sistemas.
+- **/s**: Indica el equipo remoto del que se quiere obtener la lista de procesos.
 - **/fo**: Especifica el formato de salida (table, list, csv).
 - **/v**: Muestra información detallada sobre los procesos.
 
@@ -157,7 +194,7 @@ tasklist
 
 Esto mostrará una lista de todos los procesos en ejecución, junto con información como el PID y el uso de memoria.
 
-Si queremos ver la información en un formato específico, podemos utilizar la opción ``/fo``. Por ejemplo, para obtener la lista en formato CSV, podemos ejecutar:
+Si queremos ver la información en un formato específico, podemos utilizar la opción ``/fo``. Por ejemplo, para obtener la lista en formato CSV (útil si queremos abrirla en una hoja de cálculo o procesarla desde un programa), podemos ejecutar:
 
 ```
 tasklist /fo csv
@@ -169,8 +206,8 @@ Por otro lado, el comando ``taskkill`` nos permite finalizar un proceso en ejecu
 
 También tiene las siguientes opciones:
 
-- **/f**: Fuerza la finalización del proceso.
-- **/t**: Finaliza el proceso y todos sus procesos secundarios.
+- **/f**: Fuerza la finalización del proceso. Se usa cuando el proceso no atiende a la petición normal de cierre, por ejemplo, porque está colgado.
+- **/t**: Finaliza el proceso y todos sus procesos secundarios. Es útil cuando una aplicación ha lanzado otros procesos y no queremos que queden funcionando por su cuenta.
 
 ##### Ejemplos de uso de ``taskkill``
 
@@ -182,7 +219,7 @@ taskkill /pid <PID>
 
 Donde `<PID>` es el ID del proceso que queremos finalizar.
 
-Si queremos finalizar un proceso utilizando su nombre de imagen, podemos utilizar el siguiente comando:
+Si queremos finalizar un proceso utilizando su nombre de imagen (el nombre de su fichero ejecutable), podemos utilizar el siguiente comando. Hay que tener en cuenta que afectará a todos los procesos con ese nombre: por ejemplo, a todas las ventanas abiertas de un programa.
 
 ```
 taskkill /im <nombre_imagen>
@@ -204,7 +241,7 @@ top
 
 Esto abrirá una interfaz en la terminal que se actualizará automáticamente para mostrar los procesos en ejecución.
 
-Si queremos ver información más detallada sobre un proceso específico, podemos presionar la tecla ``h`` mientras estamos en la interfaz de ``top`` para ver la ayuda y las opciones disponibles.
+Si queremos conocer las opciones disponibles, podemos presionar la tecla ``h`` mientras estamos en la interfaz de ``top`` para ver la ayuda.
 
 #### El comando ``htop`` en Linux
 
@@ -235,6 +272,8 @@ Opciones adicionales de ``htop``:
 
 El comando ``ps`` (process status) se utiliza para mostrar información sobre los procesos en ejecución en un sistema Linux. A diferencia de ``top`` y ``htop``, que muestran información en tiempo real, ``ps`` proporciona una instantánea de los procesos en el momento en que se ejecuta el comando.
 
+Por eso, ``top`` y ``htop`` son más adecuados para observar cómo evoluciona el sistema, mientras que ``ps`` lo es para scripts o para consultar un dato concreto, como el PID de un proceso que queremos finalizar.
+
 ##### Ejemplos de uso de ``ps``
 
 Para ver una lista de los procesos en ejecución del usuario actual, podemos utilizar el siguiente comando:
@@ -258,6 +297,11 @@ ps -e
 #### El comando ``kill``en Linux
 
 El comando ``kill`` se utiliza para enviar señales a los procesos en ejecución, lo que permite finalizar o controlar su comportamiento. La señal más comúnmente utilizada es ``SIGTERM``, que solicita a un proceso que se termine de manera ordenada.
+
+La diferencia entre las dos señales de finalización es importante:
+
+- ``SIGTERM`` es como pedirle a alguien que se vaya: el proceso recibe el aviso y puede guardar sus datos y cerrar sus ficheros antes de terminar. Es la que hay que probar primero.
+- ``SIGKILL`` es como sacarlo a la fuerza: el sistema operativo elimina el proceso sin avisarle, por lo que puede perder datos o dejar ficheros a medias. Se reserva para los procesos que no responden a ``SIGTERM``.
 
 ##### Ejemplos de uso de ``kill``
 
@@ -293,7 +337,7 @@ Donde `<nombre_imagen>` es el nombre del proceso que queremos finalizar (por eje
 
 #### El comando ``killall`` en Linux
 
-El comando ``killall`` se utiliza para finalizar todos los procesos que coinciden con un nombre de imagen específico. A diferencia de ``pkill``, que puede utilizarse para enviar señales a procesos específicos, ``killall`` finaliza todos los procesos que coinciden con el nombre proporcionado.
+El comando ``killall`` se utiliza para finalizar todos los procesos que coinciden con un nombre de imagen específico. La diferencia con ``pkill`` es cómo se compara el nombre: ``pkill`` busca coincidencias parciales (``pkill fire`` afectaría a ``firefox``), mientras que ``killall`` exige el nombre exacto. Por eso, ``killall`` es más seguro cuando queremos evitar cerrar otro proceso por accidente.
 
 ##### Ejemplos de uso de ``killall``
 
@@ -307,7 +351,9 @@ Donde `<nombre_imagen>` es el nombre del proceso que queremos finalizar (por eje
 
 #### El comando ``nice`` en Linux
 
-El comando ``nice`` se utiliza para ejecutar un programa con una prioridad de CPU modificada. Permite aumentar o disminuir la prioridad de un proceso, lo que puede ser útil para gestionar la carga del sistema y garantizar que los procesos importantes reciban más recursos.
+El comando ``nice`` se utiliza para ejecutar un programa con una prioridad de CPU modificada. Permite aumentar o disminuir la prioridad de un proceso, lo que puede ser útil para gestionar la carga del sistema y garantizar que los procesos importantes reciban más recursos. Por ejemplo, podemos lanzar una copia de seguridad con baja prioridad para que no ralentice a los usuarios que están trabajando en ese equipo.
+
+Su nombre viene de ser "amable" con los demás procesos: cuanto más alto es el valor de *nice*, más cede la CPU a los otros y, por tanto, **menor es su prioridad**. Los valores van de -20 (máxima prioridad) a 19 (mínima).
 
 ##### Ejemplos de uso de ``nice``
 
@@ -325,10 +371,10 @@ Si queremos ejecutar un comando con una prioridad más alta, podemos utilizar un
 nice -n -5 <comando>
 ```
 
-Esto aumentará la prioridad del proceso, permitiéndole acceder a más recursos del sistema.
+Esto aumentará la prioridad del proceso, permitiéndole acceder a más recursos del sistema. Normalmente, se requieren permisos de administrador para usar valores negativos, ya que, si no, cualquier usuario podría acaparar la CPU.
 
 #### El comando ``renice`` en Linux
-El comando ``renice`` se utiliza para cambiar la prioridad de un proceso en ejecución. A diferencia de ``nice``, que establece la prioridad al iniciar un proceso, ``renice`` permite modificar la prioridad de un proceso ya existente.
+El comando ``renice`` se utiliza para cambiar la prioridad de un proceso en ejecución. A diferencia de ``nice``, que establece la prioridad al iniciar un proceso, ``renice`` permite modificar la prioridad de un proceso ya existente. Es útil, por ejemplo, si lanzamos una compresión de ficheros y vemos que está ralentizando el equipo: no hace falta detenerla y empezar de nuevo.
 
 ##### Ejemplos de uso de ``renice``
 

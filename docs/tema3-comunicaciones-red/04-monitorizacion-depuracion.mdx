@@ -11,9 +11,20 @@ Para diagnosticar estos problemas, necesitamos herramientas que nos permitan "ve
 
 ## Herramientas de Monitorización y Diagnóstico
 
+Cuando una aplicación de red falla, conviene buscar la causa por pasos, de lo más general a lo más concreto, ya que cada herramienta responde a una pregunta. Por ejemplo, si un cliente no consigue conectar con tu servidor:
+
+| Pregunta | Herramienta | Si la respuesta es "no" |
+|----------|-------------|-------------------------|
+| ¿Llego a la máquina del servidor? | `ping` | Puede ser un problema de red o de la dirección (o que no se permita `ping`) |
+| ¿El servidor está escuchando en el puerto? | `netstat` / `ss` | El servidor no está en marcha o usa otro puerto |
+| ¿Puedo conectarme y responde bien? | `telnet` / `nc` | Puede haber un cortafuegos o un fallo en el servidor |
+| ¿Qué datos se están enviando exactamente? | Wireshark | El problema puede estar en el formato de los mensajes |
+
+El tipo de error también da una pista. Un error de conexión rechazada (*Connection refused*) suele indicar que se ha llegado a la máquina, pero que nadie escucha en ese puerto. Si, en cambio, se agota el tiempo de espera (*timeout*), es posible que algo esté bloqueando los paquetes por el camino, como un cortafuegos.
+
 ### 1. Verificación de Puertos y Conexiones (`netstat` / `ss`)
 
-Antes de culpar al código, debemos asegurarnos de que nuestro servidor está realmente escuchando en el puerto esperado y que el cliente está estableciendo la conexión.
+Antes de culpar al código, debemos asegurarnos de que nuestro servidor está realmente escuchando en el puerto esperado y que el cliente está estableciendo la conexión. Es la primera comprobación si el cliente no puede conectar, y también si el servidor no arranca porque el puerto está ocupado, ya que muestra qué proceso lo está usando.
 
 - **`netstat`**: Es la herramienta clásica (aunque obsoleta en algunas distros Linux modernas) para ver estadísticas de red.
     - `netstat -an`: Muestra todas las conexiones y puertos de escucha.
@@ -24,22 +35,25 @@ Antes de culpar al código, debemos asegurarnos de que nuestro servidor está re
     - `ss -lntp`: Añade el **p**roceso (nombre y PID) que tiene abierto cada puerto (puede requerir `sudo`).
 
 - **En Windows**: `netstat -ano` muestra también el PID de cada conexión, y en PowerShell `Get-NetTCPConnection -LocalPort 6000` o `Test-NetConnection localhost -Port 6000` permiten comprobar un puerto concreto.
-    
-    ```bash
-    # Ejemplo de salida donde vemos nuestro servidor escuchando en el puerto 6000
-    State      Recv-Q Send-Q Local Address:Port               Peer Address:Port
-    LISTEN     0      50           *:6000                     *:*
-    ```
+
+La salida de `ss` tiene este aspecto. El estado `LISTEN` indica que hay un proceso esperando conexiones en ese puerto. Si el puerto no aparece en la lista, el problema no está en el cliente, sino en que el servidor no está escuchando.
+
+```bash
+# Ejemplo de salida donde vemos nuestro servidor escuchando en el puerto 6000
+State      Recv-Q Send-Q Local Address:Port               Peer Address:Port
+LISTEN     0      50           *:6000                     *:*
+```
 
 ### 2. Pruebas de Conectividad Básica (`ping`)
 
 `ping` utiliza el protocolo ICMP para verificar si un host remoto es accesible y medir el tiempo de ida y vuelta (RTT).
 - Útil para descartar problemas físicos o de enrutamiento básicos.
 - **Nota:** Muchos servidores bloquean el tráfico ICMP por seguridad, por lo que un ping fallido no siempre significa que el servidor esté caído.
+- **Limitación:** `ping` solo indica que se llega a la máquina, no que nuestra aplicación funcione. Podría responder aunque nuestro servidor esté apagado, porque no utiliza ningún puerto.
 
 ### 3. Simulación de Clientes (`telnet` / `nc`)
 
-A veces queremos probar si nuestro servidor responde correctamente sin necesidad de escribir un cliente completo.
+A veces queremos probar si nuestro servidor responde correctamente sin necesidad de escribir un cliente completo. Sirve además para aislar el problema: si el servidor responde bien a `nc` y no a nuestro cliente, el error está en el cliente. Y lo mismo a la inversa, usando `nc` como servidor para probar nuestro cliente.
 
 - **`telnet`**: Permite conectarse a un puerto TCP y enviar texto plano. En muchos sistemas actuales ya no viene instalado por defecto (en Windows hay que activarlo como característica opcional), por lo que suele preferirse `nc`.
     ```bash
@@ -53,7 +67,7 @@ A veces queremos probar si nuestro servidor responde correctamente sin necesidad
 
 ### 4. Análisis de Paquetes (Wireshark)
 
-Cuando necesitamos ver exactamente qué bytes se están enviando por el cable, **Wireshark** es la herramienta estándar.
+Cuando necesitamos ver exactamente qué bytes se están enviando por el cable, **Wireshark** es la herramienta estándar. Es el último recurso cuando la conexión funciona, pero la comunicación no: por ejemplo, un servidor se queda esperando y queremos saber si el cliente ha llegado a enviar el salto de línea, o si los datos no llegan a salir de la máquina. Permite confirmar lo que ocurre realmente, en lugar de lo que creemos que hace el código.
 - Captura el tráfico de la interfaz de red en tiempo real.
 - Permite filtrar por protocolo (ej. `tcp.port == 6000`).
 - Es fundamental para entender el "handshake" de TCP, ver si los paquetes se fragmentan, o inspeccionar el contenido de los mensajes si no están cifrados.
@@ -64,11 +78,13 @@ Más allá de las herramientas externas, debemos programar nuestras aplicaciones
 
 ### 1. Logging Exhaustivo
 
-En sistemas distribuidos, no siempre podemos usar un depurador paso a paso (debugger) fácilmente, especialmente si el error ocurre por condiciones de carrera o tiempos de espera.
+En sistemas distribuidos, no siempre podemos usar un depurador paso a paso (debugger) fácilmente, especialmente si el error ocurre por condiciones de carrera o tiempos de espera. Si paramos el servidor en un punto de interrupción, el cliente seguirá esperando y su tiempo de espera podría agotarse, lo cual cambia el comportamiento que queremos estudiar. Por eso, el log es la fuente de información principal, y debe permitir reconstruir qué ocurrió con cada cliente:
 - Registra **cuándo** se inicia el servidor.
 - Registra la **IP y puerto** de cada cliente que se conecta.
 - Registra los **errores y excepciones** con su traza completa.
 - Usa niveles de log (INFO, DEBUG, ERROR) para poder filtrar la información.
+
+También conviene capturar cada tipo de error por separado, como en el siguiente código, porque indican cosas distintas: un *timeout* suele ser algo esperable, ante lo que se puede reintentar, mientras que otro error de E/S puede indicar que la conexión se ha roto.
 
 ```kotlin
 try {
@@ -85,12 +101,16 @@ try {
 Un error común es que una lectura (`read()`) se quede bloqueada indefinidamente porque el otro extremo no envía nada (quizás se colgó o se cortó el cable sin cerrar la conexión TCP limpiamente).
 - Configura siempre un **SoTimeout**: `socket.soTimeout = 5000` (5 segundos). Si no llegan datos en ese tiempo, se lanza una `SocketTimeoutException`, permitiendo a tu programa recuperar el control en lugar de congelarse.
 
+El valor depende de la situación. En una aplicación donde se espera una respuesta inmediata, puede bastar con unos segundos, y si no llega, se avisa al usuario. Pero en un chat, un cliente puede pasar mucho tiempo sin escribir, de modo que un *timeout* corto lo desconectaría sin motivo. En un servidor, un *timeout* evita que los clientes que han desaparecido sigan ocupando un hilo para siempre.
+
 ### 3. Pruebas en Entornos Reales
 
 Probar en `localhost` es engañoso:
 - La latencia es casi cero.
 - No hay pérdida de paquetes.
-- El ancho de banda es infinito.
+- El ancho de banda es prácticamente ilimitado.
+
+Por eso, un cliente UDP puede parecer perfecto en nuestro equipo y fallar en una red wifi, donde se pierden paquetes, o una aplicación puede ir bien en local y resultar muy lenta si hace muchas peticiones a un servidor lejano.
 
 Para probar la robustez:
 - Ejecuta el cliente y el servidor en máquinas diferentes (o máquinas virtuales).
@@ -98,7 +118,9 @@ Para probar la robustez:
 
 ### 4. Cierre Limpio de Recursos
 
-Asegúrate de cerrar siempre los sockets en un bloque `finally` o usando `use` (try-with-resources en Java/Kotlin) para evitar dejar puertos "colgados" (en estado TIME_WAIT) que impidan reiniciar el servidor inmediatamente.
+Asegúrate de cerrar siempre los sockets en un bloque `finally` o usando `use` (el equivalente en Kotlin al try-with-resources de Java). Si un servidor no cierra los sockets de sus clientes, cada conexión sigue consumiendo recursos: tras muchas horas funcionando, se puede quedar sin descriptores de fichero y no aceptar a nadie más. Además, el otro extremo no se entera de que la comunicación ha terminado, y puede quedarse esperando.
+
+Este error es difícil de detectar porque no se manifiesta en las pruebas cortas. Si `ss` muestra cada vez más conexiones abiertas, es muy probable que el problema sea este.
 
 ```kotlin
 // El método .use cierra automáticamente el socket al terminar el bloque

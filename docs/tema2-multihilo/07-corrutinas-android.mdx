@@ -20,8 +20,10 @@ Las corrutinas resuelven varios problemas comunes en el desarrollo Android:
 :::warning Hilo principal en Android
 El hilo principal (Main Thread o UI Thread) es responsable de todas las interacciones con la UI. Si se bloquea con operaciones largas, la aplicación se congela y puede mostrar el temido "Application Not Responding" (ANR).
 
-**Regla de oro**: Nunca bloquees el hilo principal con operaciones que tarden más de 16ms.
+**Regla de oro**: Nunca bloquees el hilo principal con operaciones que tarden más de 16ms. Esa cifra sale de que, para mostrar 60 imágenes por segundo, cada una debe prepararse en unos 16 ms. Si se tarda más, el usuario empezará a notar tirones en la interfaz.
 :::
+
+Una situación típica: el usuario pulsa "Mis pedidos" y la aplicación tiene que pedirlos al servidor. Durante esa espera, que puede ser de varios segundos con mala cobertura, la pantalla debe seguir respondiendo y mostrar que está cargando. Y si el usuario sale de la pantalla antes de que llegue la respuesta, la petición ya no tiene sentido. Las corrutinas resuelven ambas cosas: la espera no bloquea el hilo principal y la tarea se cancela junto con la pantalla.
 
 ## Configuración inicial
 
@@ -67,7 +69,7 @@ Las versiones indicadas eran las más recientes en septiembre de 2026. Los proye
 
 ## Dispatchers en Android
 
-Android proporciona dispatchers específicos para diferentes tipos de trabajo:
+Se usan los mismos dispatchers que hemos visto en el apartado anterior, pero aquí toma especial importancia `Dispatchers.Main`, que representa el hilo principal de la aplicación, ya que **la interfaz solo se puede modificar desde ese hilo**. Por eso, el patrón habitual es: obtener los datos en otro dispatcher y volver a `Main` para mostrarlos, como en el segundo bloque del ejemplo.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -95,7 +97,9 @@ launch(Dispatchers.Default) {
 
 ## ViewModel con corrutinas
 
-El `ViewModel` es el lugar ideal para lanzar corrutinas en Android:
+En Android, una pantalla se puede destruir y volver a crear en cualquier momento; por ejemplo, al girar el móvil. Si la petición de datos se hiciera desde la propia pantalla, cada giro la cancelaría y habría que repetirla. El `ViewModel` sobrevive a esos cambios y solo se destruye cuando el usuario abandona definitivamente la pantalla. Por eso, es el lugar ideal para lanzar corrutinas en Android.
+
+En el ejemplo se ve el flujo habitual: el ViewModel guarda el estado de la pantalla en un `StateFlow` (cargando, datos o error, justo el tipo de información que vimos que encaja con un estado) y la interfaz solo tiene que mostrarlo. Quizás te llame la atención que no aparezca `Dispatchers.IO`: `viewModelScope` se ejecuta en el hilo principal, pero `repository.getUsers()` es una función `suspend`, por lo que el hilo principal queda libre mientras espera. Librerías como Retrofit y Room se encargan de hacer su trabajo fuera del hilo principal.
 
 ```kotlin title="UserViewModel.kt"
 import androidx.lifecycle.ViewModel
@@ -152,9 +156,20 @@ class UserViewModel(
 
 ## Composables con corrutinas
 
+En Compose, las funciones de la interfaz se pueden volver a ejecutar muchas veces, cada vez que cambia el estado que muestran (*recomposición*). Por eso no se puede lanzar una corrutina sin más en el cuerpo de un composable: se lanzaría una nueva en cada recomposición. Compose ofrece varias herramientas según cuándo deba iniciarse la tarea:
+
+| Herramienta | Cuándo se ejecuta | Situación típica |
+|-------------|-------------------|------------------|
+| `LaunchedEffect` | Al aparecer el composable o cambiar su clave | Mostrar un mensaje o cargar algo al entrar en una pantalla |
+| `rememberCoroutineScope` | Cuando lo decidimos nosotros, en un evento | Lanzar una acción al pulsar un botón |
+| `produceState` | Al aparecer el composable, para generar un valor | Un temporizador o una fuente de datos que se muestra en pantalla |
+| `collectAsStateWithLifecycle` | Mientras la pantalla es visible | Mostrar el estado de un `StateFlow` del ViewModel |
+
 ### LaunchedEffect
 
-Ejecuta código de corrutina cuando el composable entra en la composición:
+Ejecuta código de corrutina cuando el composable entra en la composición. Se cancela automáticamente al salir de ella.
+
+El parámetro `key1` indica cuándo hay que reiniciar la tarea: si su valor cambia, se cancela la corrutina en curso y se lanza otra. Si ponemos una constante como `Unit`, se ejecuta solo una vez, y si ponemos, por ejemplo, el identificador de un usuario, volverá a ejecutarse al cambiar de usuario.
 
 ```kotlin title="UserScreen.kt"
 import androidx.compose.runtime.*
@@ -214,13 +229,16 @@ fun UserItem(user: User) {
 
 ### rememberCoroutineScope
 
-Para lanzar corrutinas desde event handlers:
+`LaunchedEffect` se usa cuando la tarea depende de lo que se muestra en pantalla. Pero, si depende de una acción del usuario, como pulsar un botón o escribir, necesitamos otra cosa: los manejadores de eventos no son funciones `suspend`. `rememberCoroutineScope` proporciona un scope para lanzar corrutinas desde esos manejadores, y se cancelan cuando el composable sale de la composición.
+
+Este ejemplo hace un *debounce*, es decir, busca únicamente cuando el usuario deja de escribir. Cada pulsación cancela la corrutina anterior, y como esta sigue en el `delay(300)`, nunca llega a buscar. Sin ese `cancel()`, el `delay` solo retrasaría las búsquedas: si se escribieran cuatro letras, se harían cuatro búsquedas. Cuando la lógica se puede llevar al ViewModel, lo habitual es usar la técnica que veremos en [Debouncing en búsquedas](#debouncing-en-búsquedas).
 
 ```kotlin
 @Composable
 fun SearchScreen(viewModel: SearchViewModel) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     val results by viewModel.searchResults.collectAsState()
     
     Column {
@@ -228,9 +246,10 @@ fun SearchScreen(viewModel: SearchViewModel) {
             value = query,
             onValueChange = { newQuery ->
                 query = newQuery
+                searchJob?.cancel() // Cancelar la búsqueda pendiente
                 // Lanzar búsqueda en una corrutina
-                scope.launch {
-                    delay(300) // Debounce
+                searchJob = scope.launch {
+                    delay(300) // Debounce: solo se busca si no llega otra pulsación
                     viewModel.search(newQuery)
                 }
             },
@@ -248,7 +267,7 @@ fun SearchScreen(viewModel: SearchViewModel) {
 
 ### produceState
 
-Convierte un Flow o cualquier fuente de datos en State:
+Convierte un Flow o cualquier fuente de datos en State. Lanza una corrutina que va actualizando `value` y, cada vez que cambia, se actualiza lo que se muestra en pantalla. Encaja cuando el dato solo interesa a ese composable, como este temporizador. Si el dato es importante para la pantalla o debe sobrevivir a un giro del móvil, debería estar en el ViewModel.
 
 ```kotlin
 @Composable
@@ -282,6 +301,17 @@ fun ObservingScreen(viewModel: MyViewModel) {
 
 ## Ejemplo completo: App de tareas con API
 
+Este ejemplo organiza una aplicación en capas, y cada una tiene una única responsabilidad. Esa separación es lo que permite que, por ejemplo, la interfaz no sepa nada de la red:
+
+| Capa | Responsabilidad | Relación con las corrutinas |
+|------|-----------------|------------------------------|
+| API Service | Hablar con el servidor | Expone funciones `suspend` |
+| Repository | Decidir de dónde vienen los datos | Es lo único que conoce la API |
+| ViewModel | Mantener el estado de la pantalla | Lanza las corrutinas con `viewModelScope` |
+| UI (Compose) | Mostrar el estado y avisar de los eventos | Observa el `StateFlow` |
+
+Los datos fluyen en un sentido y los eventos en el otro: la UI envía un evento al ViewModel, este llama al repositorio, actualiza el estado y la UI se redibuja sola.
+
 ### 1. Modelo de datos
 
 ```kotlin title="models/Task.kt"
@@ -295,6 +325,8 @@ data class Task(
 ```
 
 ### 2. API Service con Retrofit
+
+Retrofit genera el código de la llamada a partir de esta interfaz. Como los métodos son `suspend`, se pueden llamar desde el hilo principal: la corrutina se suspende mientras dura la petición y Retrofit la ejecuta en segundo plano.
 
 ```kotlin title="network/TaskApiService.kt"
 import retrofit2.http.*
@@ -331,6 +363,8 @@ object RetrofitClient {
 
 ### 3. Repository
 
+El repositorio es la única puerta de acceso a los datos. Si más adelante queremos guardarlos en una base de datos local, solo cambiará esta clase. Las operaciones con una sola respuesta son funciones `suspend` y `getTasks()` devuelve un `Flow`, el tipo adecuado si en el futuro se emiten varios valores, como los datos locales y luego los del servidor.
+
 ```kotlin title="repository/TaskRepository.kt"
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -361,6 +395,10 @@ class TaskRepository(private val apiService: TaskApiService) {
 ```
 
 ### 4. ViewModel
+
+El ViewModel expone un único estado (`TaskUiState`) y recibe todo lo que hace el usuario por un único método (`onEvent`). Una `sealed class` para los eventos hace que el `when` obligue a tratar todos los casos y que, con solo leerla, se sepa qué puede hacer la pantalla.
+
+Cada operación se lanza en `viewModelScope` y captura sus errores para guardarlos en el estado. Así, la interfaz puede mostrar un error igual que muestra los datos, y la aplicación no se cierra por un fallo de red.
 
 ```kotlin title="viewmodel/TaskViewModel.kt"
 import androidx.lifecycle.ViewModel
@@ -482,6 +520,8 @@ class TaskViewModel(
 ```
 
 ### 5. UI con Compose
+
+La pantalla no lanza ninguna corrutina: se limita a mostrar lo que indica el estado (cargando, error, vacío o la lista) y a enviar eventos al ViewModel. Toda la lógica asíncrona queda fuera de la interfaz. Por su parte, `showCreateDialog` se queda en el composable porque es un detalle visual que no afecta a nada más.
 
 ```kotlin title="ui/TaskScreen.kt"
 // TaskViewModel recibe un repositorio en su constructor, así que para crearlo con
@@ -724,7 +764,10 @@ fun EmptyTasksView() {
 
 ## Room Database con corrutinas
 
-Las corrutinas se integran perfectamente con Room:
+Una aplicación suele guardar datos en local para funcionar sin conexión o para no volver a descargarlos. Las corrutinas se integran perfectamente con Room, y la forma de las funciones del DAO depende de cómo se usan:
+
+- Las operaciones puntuales, como insertar o borrar, se declaran como `suspend`, porque ocurren una vez.
+- Las consultas que se quieren observar devuelven un `Flow`. Por ejemplo, `getAllTasks()` emite la lista de nuevo cada vez que cambia la tabla, de forma que la pantalla se actualiza sola al añadir una tarea.
 
 ```kotlin title="database/TaskDao.kt"
 import androidx.room.*
@@ -764,7 +807,9 @@ data class TaskEntity(
 
 ## WorkManager con corrutinas
 
-Para tareas en segundo plano que deben completarse incluso si la app se cierra:
+Las corrutinas de `viewModelScope` se cancelan cuando el usuario abandona la pantalla, y si se cierra la aplicación desaparecen con ella. WorkManager es la herramienta para tareas en segundo plano que deben completarse incluso si la app se cierra, como sincronizar los datos cada cierto tiempo o subir una foto. El sistema se encarga de ejecutarlas y, en caso de fallo, de reintentarlas.
+
+La regla para decidir es sencilla: si el resultado solo le interesa a la pantalla actual, se usa `viewModelScope`; si la tarea debe terminarse pase lo que pase con la aplicación, se usa WorkManager. En este ejemplo, `Result.retry()` indica que hay que volver a intentarlo más tarde, algo adecuado para un fallo temporal de la red.
 
 ```kotlin title="workers/SyncWorker.kt"
 import android.content.Context
@@ -805,6 +850,8 @@ WorkManager.getInstance(context).enqueue(syncWorkRequest)
 ## Patrones avanzados
 
 ### Side Effects con Channels
+
+Hay cosas que no son un estado, sino algo que debe ocurrir **una sola vez**, como mostrar un *snackbar* o navegar a otra pantalla. Si guardáramos "Guardado correctamente" en el `StateFlow`, al girar el móvil la pantalla volvería a leer el estado y mostraría el mensaje otra vez, ya que un `StateFlow` siempre entrega su valor actual a quien empieza a observar. Con un `Channel`, cada mensaje se entrega una sola vez y no se repite.
 
 ```kotlin
 sealed class UiEvent {
@@ -854,6 +901,10 @@ fun MyScreen(viewModel: MyViewModel) {
 ```
 
 ### Debouncing en búsquedas
+
+Si un buscador lanzara una petición con cada letra, escribir "kotlin" supondría seis peticiones al servidor, de las que solo interesa la última. El *debouncing* consiste en esperar a que el usuario deje de escribir un momento antes de buscar.
+
+Aquí se aprovecha que el texto es un `StateFlow`: `debounce(300)` solo deja pasar un valor si no llega otro en 300 ms, y `distinctUntilChanged()` evita repetir la búsqueda si el texto no ha cambiado (por ejemplo, si se escribe una letra y se borra enseguida).
 
 ```kotlin
 class SearchViewModel : ViewModel() {

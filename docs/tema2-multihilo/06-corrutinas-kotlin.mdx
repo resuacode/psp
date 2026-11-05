@@ -11,6 +11,15 @@ Las corrutinas son una característica poderosa de Kotlin que proporciona una fo
 
 Las **corrutinas** son componentes de código que pueden suspender su ejecución sin bloquear el hilo y reanudarse más tarde. Esto permite escribir código asíncrono de manera secuencial, haciéndolo más legible y mantenible.
 
+La clave está en la diferencia entre **bloquear** y **suspender**. Imagina a un camarero (el hilo) que toma nota de un pedido (la tarea) y este tarda diez minutos en cocinarse:
+
+- **Bloquear** es quedarse de pie junto a la cocina esos diez minutos. El camarero no hace nada, pero tampoco puede atender otras mesas. Es lo que ocurre con `Thread.sleep()` o con una lectura de red clásica.
+- **Suspender** es dejar el pedido apuntado e irse a atender otras mesas. Cuando el plato está listo, él u otro camarero lo recoge y continúa donde se quedó. Es lo que ocurre con `delay()`.
+
+Así, una corrutina que espera guarda en memoria el punto en el que se ha quedado y sus variables, y deja libre el hilo. Por eso, unos pocos hilos pueden encargarse de miles de corrutinas.
+
+Esta ventaja se nota sobre todo cuando las tareas **pasan tiempo esperando**: llamadas a una API, consultas a una base de datos, lectura de ficheros... Si una tarea está calculando todo el tiempo, no hay ninguna espera que aprovechar: sigue ocupando un núcleo como lo haría un hilo.
+
 :::tip Corrutinas vs Hilos
 | Característica | Hilos | Corrutinas |
 |----------------|-------|------------|
@@ -27,10 +36,10 @@ Los **hilos virtuales** de Java 21 (ver [Creación y Gestión de Hilos](./03-cre
 ### Ventajas de las corrutinas
 
 1. **Ligereza**: Puedes crear millones de corrutinas sin agotar los recursos del sistema
-2. **Menos fugas de memoria**: Soporte integrado para cancelación estructurada
+2. **Menos fugas de memoria**: Soporte integrado para cancelación estructurada. Si el usuario cierra una pantalla, se pueden cancelar a la vez todas las tareas que había lanzado, en lugar de dejarlas trabajando para nadie
 3. **Integración nativa**: Soporte de primera clase en Kotlin
 4. **Código legible**: El código asíncrono se ve como código secuencial
-5. **Menos callbacks**: Evita el "callback hell"
+5. **Menos callbacks**: Evita el "callback hell", es decir, tener que anidar funciones "para cuando termine esto" unas dentro de otras cuando una operación depende de la anterior. Con corrutinas, se escriben una debajo de otra
 
 ## Configuración inicial
 
@@ -50,7 +59,9 @@ La versión indicada era la más reciente en septiembre de 2026. Puedes consulta
 
 ### 1. Función suspend
 
-Una función `suspend` puede suspender su ejecución sin bloquear el hilo:
+Una función `suspend` puede suspender su ejecución sin bloquear el hilo. Quien la lee, la ve como una función normal: se ejecuta línea a línea y devuelve un valor. La diferencia es que, cuando tiene que esperar, como en `delay()`, libera el hilo y continúa en la línea siguiente cuando la espera termina.
+
+Conviene marcar con `suspend` las funciones que tardan porque esperan algo, como las que acceden a la red o a una base de datos. No basta con poner la palabra para que una función no bloquee: dentro debe llamar a otras funciones que suspendan, como `delay()`. Una función `suspend` que llame a `Thread.sleep()` seguirá bloqueando el hilo.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -75,11 +86,17 @@ La palabra clave `suspend` marca una función que puede suspenderse. Solo puede 
 
 ### 2. Builders de corrutinas
 
-Los builders crean y lanzan corrutinas:
+Como una función `suspend` solo se puede llamar desde una corrutina, necesitamos una forma de crear la primera. Los builders crean y lanzan corrutinas, y cada uno responde a una necesidad distinta:
+
+| Builder | ¿Devuelve un resultado? | ¿Bloquea el hilo? | Cuándo usarlo |
+|---------|------------------------|-------------------|---------------|
+| `runBlocking` | Sí, el del bloque | Sí | Para pasar del código normal al mundo de las corrutinas, en `main` |
+| `launch` | No, devuelve un `Job` | No | Tareas de las que no necesitamos el resultado, como guardar un log o enviar una notificación |
+| `async` | Sí, un `Deferred` | No | Tareas de las que queremos el resultado, como varias consultas para combinarlas |
 
 #### runBlocking
 
-Bloquea el hilo actual hasta que la corrutina termine (útil principalmente en funciones main y tests):
+Bloquea el hilo actual hasta que la corrutina termine (útil principalmente en funciones main y tests). Hace de puente entre el código normal y las corrutinas. Si `main` no esperara, el programa terminaría antes de que acabaran. Como bloquea, no se debe usar dentro de otras corrutinas ni en el hilo de una interfaz de usuario.
 
 ```kotlin
 fun main() = runBlocking {
@@ -91,7 +108,9 @@ fun main() = runBlocking {
 
 #### launch
 
-Lanza una corrutina que no devuelve resultado (fire-and-forget):
+Lanza una corrutina que no devuelve resultado (fire-and-forget, "dispara y olvídate"). La ejecución continúa de inmediato en la siguiente línea, sin esperar a que la corrutina termine.
+
+Devuelve un `Job`, con el que podemos esperarla con `join()` o cancelarla con `cancel()`. Es el caso, por ejemplo, de un botón "Guardar": queremos lanzar el guardado sin parar lo demás, pero no necesitamos ningún valor de vuelta.
 
 ```kotlin
 fun main() = runBlocking {
@@ -117,7 +136,9 @@ fun main() = runBlocking {
 
 #### async
 
-Lanza una corrutina que devuelve un resultado (Deferred):
+Lanza una corrutina que devuelve un resultado (Deferred). Un `Deferred` es la promesa de un valor futuro: se obtiene al instante y, cuando queremos el valor, llamamos a `await()`, que suspende la corrutina hasta que esté listo.
+
+Es útil, por ejemplo, en una pantalla de perfil que necesita los datos del usuario y sus pedidos: se lanzan las dos consultas a la vez y se espera a tener ambas.
 
 ```kotlin
 fun main() = runBlocking {
@@ -138,6 +159,8 @@ fun main() = runBlocking {
 ```
 
 ### 3. Ejemplo completo básico
+
+Este ejemplo junta las piezas anteriores. Si observas el nombre del hilo en la salida, verás que ambas corrutinas se ejecutan en el mismo hilo. Las dos "operaciones de red" transcurren a la vez porque, mientras una espera en `delay()`, el hilo queda libre para la otra. Por tanto, el programa tarda alrededor de un segundo, no dos.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -172,7 +195,16 @@ fun main() = runBlocking {
 
 ## Contextos y Dispatchers
 
-Los **dispatchers** determinan en qué hilo(s) se ejecutará la corrutina:
+Las corrutinas no sustituyen a los hilos: se ejecutan sobre ellos. Los **dispatchers** determinan en qué hilo(s) se ejecutará la corrutina, y hay varios porque cada tipo de trabajo necesita un pool distinto:
+
+| Dispatcher | Hilos | Para qué se usa | Ejemplo |
+|-----------|-------|-----------------|---------|
+| `Dispatchers.Default` | Tantos como núcleos | Trabajo que usa la CPU todo el rato; más hilos no ayudarían | Ordenar una lista enorme, procesar una imagen |
+| `Dispatchers.IO` | Un grupo más grande | Operaciones que bloquean el hilo esperando; como los hilos están parados, se pueden tener más | Leer un fichero, una consulta a la base de datos |
+| `Dispatchers.Main` | El hilo de la interfaz | Actualizar la interfaz (solo existe en aplicaciones con UI, como Android) | Mostrar un resultado en pantalla |
+| `Dispatchers.Unconfined` | Ninguno en concreto | Casos muy específicos; no se suele usar en código normal | Empieza en el hilo actual y sigue en el que la reanude |
+
+Si elegimos mal, puede ser un problema: si lanzamos muchas lecturas bloqueantes en `Default`, ocuparíamos todos sus hilos y dejaríamos sin CPU a las corrutinas que sí calculan.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -204,6 +236,10 @@ fun main() = runBlocking {
 
 ### Cambiar de contexto con withContext
 
+Lo habitual es que una misma tarea tenga partes de distinto tipo: leer de la base de datos en `IO`, calcular en `Default` y mostrar en `Main`. `withContext` permite ejecutar un bloque en otro dispatcher y **volver al original** con el resultado.
+
+A diferencia de `launch` o `async`, no crea una tarea concurrente: quien llama espera a que termine, como en una llamada a una función normal. Por eso, es la forma recomendada de escribir funciones como `loadData()`, que se ocupan de elegir su propio dispatcher y se pueden llamar sin preocupaciones desde cualquier sitio.
+
 ```kotlin
 suspend fun loadData(): String = withContext(Dispatchers.IO) {
     // Ejecuta en hilo de I/O
@@ -222,6 +258,16 @@ fun main() = runBlocking {
 ## Structured Concurrency
 
 Las corrutinas siguen el principio de **concurrencia estructurada**: las corrutinas hijas no sobreviven a su padre.
+
+Con hilos normales, cuando creamos un hilo, este queda suelto: si el hilo que lo creó termina o falla, el otro sigue funcionando, y es responsabilidad nuestra acordarnos de esperarlo o detenerlo. Con los años, esto ha sido una fuente de errores habitual: tareas que se quedan funcionando sin que nadie las necesite y errores que nadie recoge.
+
+La concurrencia estructurada organiza las corrutinas como un árbol. Es como un jefe de proyecto y su equipo: el proyecto no acaba hasta que todos han terminado su parte, si se cancela el proyecto, todos dejan de trabajar, y si alguien tiene un problema grave, se entera el jefe. Esto garantiza que:
+
+- Un padre **espera** a que terminen todas sus hijas.
+- Si se **cancela** el padre, se cancelan todas sus hijas.
+- Si una hija **falla**, el error se propaga al padre, que cancela a las demás (salvo que usemos un `SupervisorJob`, como veremos).
+
+Por eso, en el siguiente ejemplo no hace falta ningún `join()`:
 
 ```kotlin
 fun main() = runBlocking {
@@ -246,7 +292,9 @@ fun main() = runBlocking {
 
 ### CoroutineScope
 
-Define el ciclo de vida de las corrutinas:
+Define el ciclo de vida de las corrutinas. Cualquier corrutina se lanza dentro de un *scope* y vive, como máximo, tanto como él. La utilidad es que podemos ligar las corrutinas al objeto que las usa: un servicio o una pantalla crea su scope y, cuando deja de ser necesario, lo cancela y se detiene todo lo que había lanzado, sin tener que guardar ninguna referencia a cada tarea.
+
+En el siguiente ejemplo, `cleanup()` cancela la corrutina a los 500 ms, por lo que nunca se llega a mostrar "Trabajo completado".
 
 ```kotlin
 class MyService {
@@ -277,7 +325,9 @@ fun main() = runBlocking {
 
 ## Cancelación de corrutinas
 
-Las corrutinas pueden ser canceladas cooperativamente:
+Cancelar es algo habitual en una aplicación real: el usuario sale de una pantalla, escribe otra letra en el buscador o pulsa "Cancelar" en una descarga. Seguir trabajando en esos casos malgasta batería, datos y CPU.
+
+Las corrutinas pueden ser canceladas cooperativamente. Igual que la interrupción de los hilos, `cancel()` es una petición, no una orden que detenga la corrutina de inmediato, porque podría dejar el trabajo a medias. La corrutina debe colaborar, y lo hace comprobando la cancelación en sus **puntos de suspensión**: funciones como `delay()` comprueban si se ha cancelado y, en ese caso, lanzan una `CancellationException` que hace que la corrutina termine.
 
 ```kotlin
 fun main() = runBlocking {
@@ -297,6 +347,8 @@ fun main() = runBlocking {
 ```
 
 ### Hacer el código cancelable
+
+Si una corrutina calcula sin parar y no llama a ninguna función de suspensión, nunca llegará a enterarse de que la han cancelado y seguirá hasta el final. Es lo que le pasaría, por ejemplo, a un bucle que procesa una lista muy larga. En estos casos, debe comprobarlo ella misma, y para eso se usa `isActive`.
 
 ```kotlin
 fun main() = runBlocking {
@@ -320,6 +372,8 @@ fun main() = runBlocking {
 
 ### Finally para limpieza
 
+Como la cancelación se produce mediante una excepción, los bloques `finally` se ejecutan con normalidad. Es el lugar donde cerrar ficheros, conexiones o cualquier otro recurso abierto, de forma que queden liberados tanto si la corrutina termina bien como si se cancela.
+
 ```kotlin
 fun main() = runBlocking {
     val job = launch {
@@ -340,7 +394,17 @@ fun main() = runBlocking {
 
 ## Manejo de excepciones
 
+Hay varias formas de tratar los errores, según lo que queramos hacer cuando se producen:
+
+| Herramienta | Cuándo usarla |
+|-------------|---------------|
+| `try-catch` | Sabemos cómo recuperarnos del error en ese punto, por ejemplo, mostrando un mensaje o reintentando |
+| `CoroutineExceptionHandler` | Último recurso para errores que nadie ha capturado, por ejemplo, para registrarlos en el log |
+| `supervisorScope` o `SupervisorJob` | Las tareas son independientes y el fallo de una no debe cancelar a las demás |
+
 ### Try-catch en corrutinas
+
+Es la opción más sencilla y la primera en la que pensar: el `try-catch` debe estar **dentro** de la corrutina, como en el ejemplo. Si se pusiera alrededor del `launch`, no capturaría nada, porque `launch` termina de inmediato y la excepción se produce más tarde, en otra corrutina.
 
 ```kotlin
 fun main() = runBlocking {
@@ -358,6 +422,8 @@ fun main() = runBlocking {
 ```
 
 ### CoroutineExceptionHandler
+
+Es un manejador que se ejecuta con las excepciones que nadie ha capturado. No sirve para recuperarse, porque cuando se ejecuta la corrutina ya ha terminado, sino para registrar el error o avisar de él. Se suele poner en el scope o en una corrutina de nivel superior, como en este ejemplo.
 
 ```kotlin
 fun main() = runBlocking {
@@ -377,7 +443,9 @@ fun main() = runBlocking {
 
 ### SupervisorJob
 
-Permite que las corrutinas hijas fallen sin afectar a sus hermanas:
+Por defecto, si una hija falla, se cancelan el padre y las demás hijas. Esto tiene sentido cuando el resultado depende de todas: si estamos cargando los datos de un pedido y falla la consulta del cliente, no merece la pena seguir con la de los artículos.
+
+Sin embargo, otras veces las tareas son independientes. En una pantalla de inicio con noticias, tiempo y bolsa, que falle la carga del tiempo no debería impedir ver las noticias. Para esos casos, `SupervisorJob` permite que las corrutinas hijas fallen sin afectar a sus hermanas:
 
 ```kotlin
 fun main() = runBlocking {
@@ -417,6 +485,10 @@ Cuando creamos nuestro propio `CoroutineScope` (por ejemplo, en un servicio), se
 
 ### async para paralelismo
 
+Si llamamos a dos funciones `suspend` una detrás de otra, la segunda no empieza hasta que termina la primera. Es lo correcto cuando una depende de la otra (por ejemplo, para pedir los pedidos de un usuario necesito obtener antes su identificador), pero es una pérdida de tiempo si son independientes.
+
+Con `async`, ambas operaciones empiezan a la vez y el tiempo total es el de la más lenta. Es lo que muestra este ejemplo, que tarda unos 1500 ms en lugar de 2500 ms. Fíjate en que las dos corrutinas corren en el único hilo de `runBlocking`: en sentido estricto hay concurrencia, no paralelismo, y funciona porque las tareas pasan el tiempo esperando. Para repartir cálculos entre núcleos habría que usar `Dispatchers.Default`.
+
 ```kotlin
 suspend fun fetchUser(): User {
     delay(1000)
@@ -449,6 +521,8 @@ fun main() = runBlocking {
 ```
 
 ### awaitAll para múltiples operaciones
+
+Cuando el número de tareas es variable, como al descargar las miniaturas de una lista de fotos, no resulta práctico tener una variable para cada `Deferred`. `awaitAll` espera a todos los elementos de una lista y devuelve sus resultados en el mismo orden, aunque terminen en otro.
 
 ```kotlin
 fun main() = runBlocking {
@@ -496,9 +570,15 @@ fun main() = runBlocking {
 
 De forma análoga, `kotlinx.coroutines.sync.Semaphore` limita el número de corrutinas que acceden a la vez a un recurso (por ejemplo, el número de descargas simultáneas).
 
+Los problemas son los mismos que en el apartado de sincronización de hilos, y también lo es la forma de elegir la solución: para un único valor siguen sirviendo las clases atómicas, y para varias operaciones relacionadas, un `Mutex`. Lo único que cambia es que, en lugar de bloquear el hilo mientras se espera, se suspende la corrutina, y el hilo puede seguir trabajando en otras cosas.
+
 ## Channels: Comunicación entre corrutinas
 
-Los **channels** permiten que las corrutinas se comuniquen enviando y recibiendo valores:
+Los **channels** permiten que las corrutinas se comuniquen enviando y recibiendo valores. Son el equivalente de la `BlockingQueue` que vimos en el apartado de sincronización, y sirven para lo mismo: implementar el patrón productor-consumidor, en el que unas corrutinas generan trabajo y otras lo procesan. Por ejemplo, una corrutina que va leyendo pedidos de un fichero y varias que los procesan.
+
+La diferencia es la misma que hemos visto a lo largo del apartado: `send()` y `receive()` **suspenden** la corrutina en lugar de bloquear el hilo.
+
+Un `Channel<Int>()` sin capacidad no guarda ningún elemento: funciona como una entrega en mano, en la que `send()` espera a que alguien esté listo para recibir. Por otro lado, hay que cerrar el canal con `close()` para que el bucle `for` del consumidor sepa que no llegarán más elementos y termine. Es lo mismo que hacía el valor especial `-1` con la cola bloqueante.
 
 ```kotlin
 import kotlinx.coroutines.channels.*
@@ -526,6 +606,8 @@ fun main() = runBlocking {
 ```
 
 ### Productor-Consumidor con produce
+
+`produce` crea a la vez una corrutina y su canal, y lo cierra automáticamente al terminar, lo que evita que se nos olvide. Además, permite encadenar etapas como en una cadena de montaje: en este ejemplo, una etapa genera números y la siguiente los eleva al cuadrado. Se podría usar, por ejemplo, para leer datos, limpiarlos y guardarlos, cada paso en su propia corrutina.
 
 ```kotlin
 fun CoroutineScope.produceNumbers() = produce {
@@ -557,6 +639,8 @@ fun main() = runBlocking {
 
 ### Buffered Channels
 
+Un canal con buffer guarda hasta un número determinado de elementos. Así, el productor puede adelantarse al consumidor sin tener que esperarle en cada envío, pero solo hasta ese límite: cuando se llena, `send()` suspende al productor, igual que `put()` con una cola bloqueante llena. Conviene usarlo cuando el ritmo de ambas partes varía, para absorber los picos sin acumular elementos sin control.
+
 ```kotlin
 fun main() = runBlocking {
     val channel = Channel<Int>(4) // Buffer de 4 elementos
@@ -581,6 +665,15 @@ fun main() = runBlocking {
 ## Flow: Streams asíncronos
 
 **Flow** es un tipo que puede emitir múltiples valores secuencialmente, a diferencia de las funciones suspend que devuelven un solo valor.
+
+Una función `suspend` encaja cuando hay una sola respuesta, como descargar un fichero y devolverlo. En cambio, si queremos ir mostrando el porcentaje de la descarga, los resultados de una búsqueda según llegan o las lecturas de un sensor, necesitamos una secuencia de valores a lo largo del tiempo, y eso es un Flow.
+
+¿Y en qué se diferencia de un Channel? En un Flow **no se ejecuta nada hasta que alguien lo recoge con `collect`**, y cada uno que lo recoja ejecuta el código desde el principio. Es como una receta: escribirla no cocina nada, y cada persona que la sigue prepara su propio plato. Un Channel, en cambio, es como una cinta transportadora de platos ya hechos: cada plato lo coge un solo consumidor. Por tanto:
+
+- Usaremos **Flow** para obtener una secuencia de datos, que es el caso más frecuente.
+- Usaremos **Channel** para que varias corrutinas que ya están en marcha se pasen elementos entre sí.
+
+En la salida de este ejemplo se comprueba que "Flow iniciado" no aparece al llamar a `simpleFlow()`, sino después de "Colectando...", cuando se llama a `collect`.
 
 ```kotlin
 import kotlinx.coroutines.flow.*
@@ -608,6 +701,8 @@ fun main() = runBlocking {
 
 ### Operadores de Flow
 
+Los operadores se usan como los de las colecciones (`filter`, `map`...), pero cada valor se procesa a medida que llega, sin esperar a tener la lista completa. Esto permite, por ejemplo, filtrar y transformar las lecturas de un sensor mientras se reciben, o detener todo el proceso cuando ya se tienen los valores necesarios, como hace `take(3)` en este caso.
+
 ```kotlin
 fun main() = runBlocking {
     (1..10).asFlow() // Convertir a Flow
@@ -623,6 +718,8 @@ fun main() = runBlocking {
 ```
 
 ### Flow builders
+
+Hay varias formas de crear un Flow. Para valores conocidos, usaremos `flowOf`; para convertir una colección, `asFlow`; y si los valores se van generando con código que puede suspenderse, `flow { ... }`.
 
 ```kotlin
 import kotlinx.coroutines.flow.*
@@ -646,6 +743,12 @@ fun main() = runBlocking {
 ```
 
 ## Ejemplo práctico completo: Sistema de descargas
+
+Este ejemplo reúne varias decisiones explicadas hasta ahora:
+
+- `downloadFile` devuelve un **Flow** porque una descarga no produce un solo valor, sino una secuencia de avisos de progreso.
+- `flowOn(Dispatchers.IO)` indica en qué dispatcher se ejecuta el código que emite los valores, ya que el trabajo de descarga corresponde a `IO`.
+- `downloadMultiple` recoge los Flows de uno en uno, por lo que las descargas se hacen en **secuencia**. `downloadParallel` los combina con `merge()`, de modo que avanzan **a la vez** y sus avisos se intercalan a medida que llegan.
 
 ```kotlin
 import kotlinx.coroutines.*
@@ -712,7 +815,23 @@ fun main() = runBlocking {
 
 ## StateFlow y SharedFlow
 
+Un Flow normal se ejecuta para cada uno que lo recoge y no guarda nada. Pero, a veces, lo que queremos es lo contrario: que un dato o un evento exista por sí mismo y que varias partes del programa lo observen. Para eso están `StateFlow` y `SharedFlow`.
+
+La pregunta para elegir uno u otro es: si alguien empieza a observar ahora, ¿qué debe recibir?
+
+| | `StateFlow` | `SharedFlow` |
+|---|-------------|--------------|
+| **Representa** | Un estado: siempre tiene un valor actual | Eventos: cosas que pasan en un momento dado |
+| **Un nuevo observador recibe** | El valor actual de inmediato | Solo los eventos que se produzcan a partir de entonces (en su configuración por defecto) |
+| **Ejemplo** | Los datos de una pantalla, un contador, el usuario conectado | Un aviso de "pedido recibido", una alerta |
+
+Una diferencia importante con un Flow normal es que estos dos nunca terminan, por lo que `collect` se queda observando indefinidamente. Por eso, los dos ejemplos siguientes acaban con `coroutineContext.cancelChildren()`: como `runBlocking` espera a todas sus hijas, sin esa llamada el programa no finalizaría nunca. En una aplicación real, la corrutina se cancelaría al dejar de necesitarla, por ejemplo, al cerrar la pantalla.
+
 ### StateFlow: Estado observable
+
+Es como el marcador de un partido: quien llega en cualquier momento ve el resultado actual y, a partir de ahí, cada cambio. Si un valor cambia varias veces muy rápido, un observador lento puede saltarse los intermedios, lo cual no importa, porque lo que le interesa es el estado más reciente. Por eso encaja tan bien con las interfaces de usuario: la pantalla siempre debe mostrar los datos actuales.
+
+Fíjate en el patrón del ejemplo: `_count` es mutable y privado, y `count` es de solo lectura. Así, solo la clase `Counter` puede cambiar el valor, y desde fuera solo se puede observar.
 
 ```kotlin
 import kotlinx.coroutines.flow.*
@@ -748,10 +867,13 @@ fun main() = runBlocking {
     counter.decrement()
     
     delay(100)
+    coroutineContext.cancelChildren() // Dejar de observar para que el programa termine
 }
 ```
 
 ### SharedFlow: Broadcast
+
+Es como una emisora de radio: cada mensaje llega a todos los que estén escuchando en ese momento (eso es un *broadcast*), y quien sintoniza después no oye lo anterior. Es útil cuando varias partes del programa deben reaccionar a lo mismo. Por ejemplo, al recibir un pedido, un módulo actualiza el stock y otro envía el correo.
 
 ```kotlin
 class EventBus {
@@ -784,6 +906,7 @@ fun main() = runBlocking {
     delay(100)
     eventBus.postEvent("Evento B")
     delay(100)
+    coroutineContext.cancelChildren() // Dejar de observar para que el programa termine
 }
 ```
 

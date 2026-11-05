@@ -5,11 +5,15 @@ title: Introducción a la Programación Multihilo
 
 # Introducción a la Programación Multihilo e Hilos de Ejecución
 
-La programación multihilo (también conocida como multithreading) es una técnica de programación que permite que múltiples hilos de ejecución se ejecuten concurrentemente dentro de un mismo proceso. Esta capacidad es fundamental para desarrollar aplicaciones modernas que requieren alta capacidad de respuesta y eficiencia en el uso de recursos.
+La programación multihilo (también conocida como multithreading) es una técnica de programación que permite que múltiples hilos de ejecución se ejecuten concurrentemente dentro de un mismo proceso.
+
+Piensa en un procesador de textos: mientras escribes, revisa la ortografía y guarda una copia automática sin que notes ningún parón. Si hiciera todo en una única secuencia de instrucciones, tendrías que dejar de escribir cada vez que guarda. Esta capacidad de hacer varias cosas a la vez dentro de un programa es fundamental en las aplicaciones actuales.
 
 ## ¿Qué es un hilo de ejecución?
 
 Un **hilo** (thread) es la unidad más pequeña de procesamiento que puede ser planificada por el sistema operativo. A diferencia de los procesos, que tienen su propio espacio de memoria independiente, los hilos dentro de un mismo proceso comparten el mismo espacio de direcciones y recursos, lo que los hace más ligeros y eficientes para la comunicación y el intercambio de datos.
+
+Una forma de imaginarlo: un proceso es como un piso con su propia cocina y su propio salón, y sus hilos son las personas que viven en él. Comparten todo, lo que resulta muy cómodo para colaborar, pero pueden molestarse si dos quieren usar la cocina a la vez. Otro proceso sería otro piso: para comunicarse con él hay que salir al rellano, pero lo que pase dentro no le afecta.
 
 :::tip Proceso vs Hilo
 Mientras que un **proceso** es una instancia completa de un programa en ejecución con su propio espacio de memoria, un **hilo** es una secuencia de ejecución dentro de ese proceso. Un proceso puede contener múltiples hilos que comparten recursos pero se ejecutan de forma independiente.
@@ -21,10 +25,12 @@ Características de los procesos:
 - Mayor aislamiento y seguridad
 
 Características de los hilos:
-- Comparten el espacio de memoria del proceso padre
+- Comparten el espacio de memoria del proceso al que pertenecen
 - Son más ligeros y rápidos de crear
 - La comunicación es más sencilla (memoria compartida)
 - Menor aislamiento, mayor riesgo de interferencia
+
+**¿Cuándo usar cada uno?** Los procesos convienen cuando necesitamos aislamiento: si una parte falla, no debe arrastrar al resto, o queremos lanzar un programa externo. Por ejemplo, un navegador suele separar las pestañas en procesos para que el fallo de una no cierre las demás. Los hilos convienen cuando las tareas forman parte del mismo programa y trabajan con los mismos datos, como un servidor que atiende a varios clientes consultando la misma información.
 :::
 
 ### Relación entre hilos y procesos
@@ -43,6 +49,8 @@ Sin embargo, cada hilo mantiene su propio:
 - Pila de ejecución (stack)
 - Estado de ejecución
 
+Tiene sentido que el reparto sea así. Cada hilo necesita su propia pila y su propio contador de programa porque va por una parte distinta del código, con sus propias llamadas a funciones y variables locales. En cambio, los objetos que hay en el heap son accesibles para todos, y de ahí vienen tanto la facilidad para compartir datos como los problemas de sincronización que veremos más adelante.
+
 Esta estructura permite que los hilos sean mucho más eficientes que los procesos para tareas que requieren comunicación frecuente o acceso a datos compartidos.
 
 ## Estados de un hilo
@@ -56,6 +64,20 @@ Al igual que los procesos, los hilos atraviesan diferentes estados durante su ci
 - **Esperando (Waiting)**: El hilo está esperando indefinidamente a que otro hilo realice una acción específica.
 - **Esperando con tiempo límite (Timed Waiting)**: El hilo está esperando por otro hilo durante un tiempo específico.
 - **Terminado (Terminated)**: El hilo ha completado su ejecución o ha sido finalizado.
+
+Los tres estados de espera se distinguen por el motivo por el que el hilo está parado, y saber distinguirlos ayuda mucho a la hora de depurar:
+
+| Estado | Qué está esperando | Situación típica |
+|--------|-------------------|------------------|
+| **Bloqueado** | Un bloqueo que tiene otro hilo | Intenta entrar en una zona `synchronized` ocupada |
+| **Esperando** | Que otro hilo haga algo, sin límite de tiempo | Ha llamado a `join()` y espera a que otro hilo termine |
+| **Esperando con tiempo límite** | Lo mismo, o que pase un tiempo determinado | Ha llamado a `Thread.sleep(1000)` o a `join(2000)` |
+
+En cualquiera de ellos, el hilo no consume CPU. Cuando deja de esperar, no pasa directamente a ejecutarse, sino a **Ejecutable**, y el planificador decidirá cuándo le toca, como puede verse en el diagrama.
+
+:::note El estado "En ejecución" en la JVM
+La propiedad `state` de un hilo en Kotlin nunca devuelve "en ejecución": la JVM agrupa ese estado y el de "listo para ejecutarse" bajo el mismo valor, `RUNNABLE`.
+:::
 
 ```mermaid
 ---
@@ -103,13 +125,17 @@ Crear y gestionar hilos es significativamente más económico que crear procesos
 
 En sistemas con múltiples núcleos de CPU, los hilos pueden ejecutarse verdaderamente en paralelo, mejorando el rendimiento de la aplicación de manera considerable.
 
+Sin embargo, esta mejora depende del tipo de tarea. Si los hilos hacen cálculos, usar más hilos que núcleos no aporta casi nada, porque se reparten el mismo tiempo de CPU. Si pasan la mayor parte del tiempo esperando, por ejemplo una respuesta de la red, sí puede haber muchos más hilos que núcleos, porque mientras esperan no ocupan el procesador.
+
 ## Ámbitos de aplicación de la programación multihilo
 
 La programación multihilo es especialmente útil en diversos contextos:
 
 ### 1. Interfaces gráficas de usuario (GUI)
 
-Las aplicaciones de escritorio y móviles utilizan hilos para mantener la interfaz de usuario fluida mientras realizan operaciones intensivas en el background.
+Las aplicaciones de escritorio y móviles dibujan la interfaz y atienden las pulsaciones desde un único hilo. Si ese hilo se pone a descargar un fichero, no puede hacer nada más hasta que termine: la ventana se congela y los botones dejan de responder. Por eso utilizan otros hilos para realizar en segundo plano las operaciones largas.
+
+En el siguiente ejemplo conceptual, el hilo secundario hace la parte lenta y vuelve al hilo principal solo para mostrar el resultado, porque normalmente la interfaz solo se puede modificar desde ese hilo.
 
 ```kotlin
 // Ejemplo conceptual de una GUI con hilos
@@ -127,7 +153,9 @@ fun loadData() {
 
 ### 2. Servidores y servicios
 
-Los servidores web, de bases de datos y de aplicaciones utilizan hilos para manejar múltiples conexiones de clientes simultáneamente.
+Los servidores web, de bases de datos y de aplicaciones utilizan hilos para manejar múltiples conexiones de clientes simultáneamente. Sin hilos, el servidor atendería a sus clientes de uno en uno, y una petición lenta dejaría esperando a todos los demás, igual que un supermercado con una sola caja abierta.
+
+En este esquema, el hilo principal solo se ocupa de aceptar clientes y cada cliente recibe su propio hilo. Lo veremos con detalle en el Tema 3.
 
 ```kotlin
 // Ejemplo conceptual de un servidor multihilo
@@ -147,7 +175,9 @@ class SimpleServer(val port: Int) {
 
 ### 3. Procesamiento paralelo de datos
 
-Las aplicaciones que procesan grandes volúmenes de datos pueden dividir el trabajo entre múltiples hilos para aprovechar los múltiples núcleos de la CPU.
+Las aplicaciones que procesan grandes volúmenes de datos pueden dividir el trabajo entre múltiples hilos para aprovechar los múltiples núcleos de la CPU. Por ejemplo, una aplicación que aplica un filtro a miles de fotos puede repartirlas entre todos los núcleos disponibles en lugar de procesarlas de una en una.
+
+Por eso, en el ejemplo se crea un hilo por núcleo (`availableProcessors()`) y cada uno trabaja sobre un trozo distinto de los datos. Como los trozos no se solapan, los hilos no necesitan sincronizarse entre sí.
 
 ```kotlin
 // Ejemplo de procesamiento paralelo
@@ -192,7 +222,7 @@ A pesar de sus ventajas, la programación multihilo también presenta desafíos 
 
 ### 1. Condiciones de carrera (Race Conditions)
 
-Ocurren cuando dos o más hilos acceden y modifican datos compartidos simultáneamente, produciendo resultados impredecibles.
+Ocurren cuando dos o más hilos acceden y modifican datos compartidos simultáneamente, produciendo resultados impredecibles. Es lo que pasaría si dos personas compran por internet la última entrada de un concierto y las dos ven que aún queda una. En el apartado de sincronización veremos por qué falla este código tan sencillo.
 
 ```kotlin
 // Ejemplo de condición de carrera
@@ -210,19 +240,19 @@ fun incrementCounter() {
 
 ### 2. Interbloqueos (Deadlocks)
 
-Se producen cuando dos o más hilos se quedan esperando indefinidamente por recursos que están siendo retenidos por los otros hilos.
+Se producen cuando dos o más hilos se quedan esperando indefinidamente por recursos que están siendo retenidos por los otros hilos. Por ejemplo, un hilo tiene bloqueada la cuenta A y necesita la B, mientras otro tiene la B y necesita la A. Ninguno cede, y el programa se queda parado sin mostrar ningún error.
 
 ### 3. Inanición (Starvation)
 
-Ocurre cuando un hilo no puede acceder a los recursos que necesita porque otros hilos los están utilizando constantemente.
+Ocurre cuando un hilo no puede acceder a los recursos que necesita porque otros hilos los están utilizando constantemente. A diferencia del interbloqueo, el programa sigue avanzando, pero ese hilo nunca llega a hacer su trabajo. Es como quien espera para incorporarse a una rotonda con tanto tráfico que nunca encuentra un hueco.
 
 ### 4. Complejidad de depuración
 
-Los errores en programas multihilo son más difíciles de reproducir y depurar debido a la naturaleza no determinista de la ejecución concurrente.
+Los errores en programas multihilo son más difíciles de reproducir y depurar debido a la naturaleza no determinista de la ejecución concurrente. *No determinista* significa que el orden en que se intercalan los hilos cambia en cada ejecución, de modo que un programa puede funcionar bien cien veces y fallar a la siguiente.
 
 ### 5. Sobrecarga de sincronización
 
-El uso excesivo de mecanismos de sincronización puede reducir el rendimiento y anular las ventajas de la concurrencia.
+El uso excesivo de mecanismos de sincronización puede reducir el rendimiento y anular las ventajas de la concurrencia. Si todos los hilos tienen que pasar de uno en uno por el mismo bloqueo, en la práctica trabajan como si solo hubiera uno.
 
 :::warning Importancia de la sincronización
 La mayoría de los problemas en programación multihilo surgen por la falta de sincronización adecuada al acceder a recursos compartidos. Es fundamental entender y aplicar correctamente los mecanismos de sincronización que veremos en las siguientes secciones.
@@ -230,19 +260,19 @@ La mayoría de los problemas en programación multihilo surgen por la falta de s
 
 ## Modelos de threading
 
-Existen diferentes modelos de implementación de hilos:
+Los hilos se pueden implementar de distintas formas. La pregunta clave es quién los gestiona, la aplicación o el sistema operativo, porque de eso depende cuánto cuestan y si pueden aprovechar varios núcleos.
 
 ### 1. Hilos a nivel de usuario (User-level threads)
 
-Gestionados completamente por la aplicación, sin soporte del sistema operativo. Son más rápidos de crear y gestionar, pero no pueden aprovechar múltiples CPUs.
+Gestionados completamente por la aplicación, sin soporte del sistema operativo. Son más rápidos de crear y gestionar, pero no pueden aprovechar múltiples CPUs. El sistema operativo solo ve un hilo, así que no puede repartirlos entre los núcleos, y si uno de ellos se bloquea en una operación del sistema, pueden quedar parados todos.
 
 ### 2. Hilos a nivel de kernel (Kernel-level threads)
 
-Gestionados directamente por el sistema operativo. Son más pesados pero permiten verdadero paralelismo en sistemas multiprocesador.
+Gestionados directamente por el sistema operativo. Son más pesados pero permiten verdadero paralelismo en sistemas multiprocesador. Crear uno y cambiar de uno a otro requiere la intervención del sistema operativo, por lo que tener decenas de miles resulta costoso. Es el modelo que usan actualmente sistemas como Linux y Windows para sus hilos.
 
 ### 3. Modelo híbrido
 
-Combina ambos enfoques, con múltiples hilos de usuario mapeados a hilos de kernel. Este es el modelo más común en sistemas operativos modernos.
+Combina ambos enfoques, con múltiples hilos de usuario mapeados a hilos de kernel. Así se puede tener una gran cantidad de hilos ligeros que además aprovechan varios núcleos. Suelen ser los lenguajes y entornos de ejecución los que lo implementan por encima de los hilos del sistema operativo, como veremos a continuación con la JVM.
 
 :::info Threading en la JVM
 Kotlin, al ejecutarse sobre la JVM (Java Virtual Machine), dispone de dos tipos de hilos:

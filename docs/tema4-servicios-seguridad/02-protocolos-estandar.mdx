@@ -13,16 +13,37 @@ En este apartado aprenderemos a utilizar librerías para interactuar con protoco
 
 Un protocolo de aplicación define el formato y el orden de los mensajes intercambiados entre procesos, así como las acciones que se toman al recibir un mensaje. Al usar protocolos estándar, garantizamos la interoperabilidad entre sistemas heterogéneos.
 
+Es lo mismo que el "acuerdo" que hacíamos entre cliente y servidor en el Tema 3, pero ya definido y compartido por todo el mundo. Gracias a ello, un navegador escrito en C++ puede hablar con un servidor escrito en Kotlin sin que sus autores se conozcan: basta con que ambos sigan HTTP. Además, ya están resueltos problemas como dónde termina un mensaje o cómo se indican los errores, y existen librerías probadas para usarlos.
+
+Cada protocolo está pensado para una necesidad:
+
+| Protocolo | Para qué sirve | Situación típica |
+|-----------|----------------|------------------|
+| **HTTP** | Pedir y enviar datos con un esquema petición-respuesta | Una aplicación móvil que consulta una API |
+| **FTP** | Transferir ficheros y gestionar carpetas en un servidor | Subir ficheros a un alojamiento web |
+| **SMTP** | Enviar correo electrónico | Un servicio que manda un correo de confirmación |
+
 ### HTTP (Hypertext Transfer Protocol)
 
-Es el protocolo base de la Web. Funciona bajo un esquema petición-respuesta.
+Es el protocolo base de la Web. Funciona bajo un esquema petición-respuesta: el cliente pide algo y el servidor contesta, como en un mostrador. La petición indica un método (`GET` para obtener datos, `POST` para enviarlos, etc.) y una ruta, y la respuesta incluye un código de estado que resume qué ha pasado: `200` si ha ido bien, `404` si el recurso no existe o `500` si ha fallado el servidor.
+
+Además, HTTP no guarda estado entre peticiones (*stateless*): cada una es independiente y el servidor no recuerda las anteriores. Esto simplifica mucho repartir las peticiones entre varios servidores, como veremos en el siguiente apartado.
 
 #### Cliente HTTP en Kotlin
 
-Aunque podemos usar `Socket` para hablar HTTP (enviando cadenas "GET /..."), Java y Kotlin nos ofrecen abstracciones de más alto nivel.
+Aunque podemos usar `Socket` para hablar HTTP (enviando cadenas "GET /..."), Java y Kotlin nos ofrecen abstracciones de más alto nivel, que se encargan de cosas como formar la petición, interpretar la respuesta o usar HTTPS.
+
+Hay varias opciones, y la elección depende sobre todo del tipo de proyecto:
+
+| Opción | Cuándo usarla |
+|--------|---------------|
+| `HttpURLConnection` | Código antiguo que ya la usa; para código nuevo hay opciones mejores |
+| `HttpClient` del JDK | Programas JVM en los que no queremos añadir dependencias |
+| Ktor Client | Proyectos con corrutinas, especialmente si son multiplataforma |
+| Retrofit | Aplicaciones Android que consumen una API con muchas operaciones |
 
 **Opción 1: `java.net.HttpURLConnection` (Clásico)**
-Es la forma más básica disponible en el JDK, aunque su API es un poco antigua.
+Es la forma más básica disponible en el JDK, aunque su API es un poco antigua. Hay que configurar la conexión y leer la respuesta línea a línea, como hacíamos con los sockets.
 
 ```kotlin
 import java.net.URI
@@ -55,7 +76,7 @@ fun main() {
 ```
 
 **Opción 2: `java.net.http.HttpClient` (Moderno - Java 11+)**
-Una API mucho más limpia y moderna, que soporta HTTP/2 y operaciones asíncronas.
+Una API mucho más limpia y moderna, que soporta HTTP/2 y operaciones asíncronas. La petición se construye con un *builder*, y `BodyHandlers.ofString()` indica cómo queremos recibir el cuerpo, de modo que no hay que leerlo a mano. Es importante saber que `send()` bloquea el hilo hasta recibir la respuesta.
 
 ```kotlin
 import java.net.URI
@@ -81,8 +102,14 @@ fun main() {
 
 En el desarrollo profesional con Kotlin, especialmente en Android y Multiplatform, se prefiere el uso de librerías de terceros que ofrecen una API más idiomática, soporte para corrutinas y serialización automática de JSON.
 
+La serialización es lo que más trabajo ahorra: una API suele responder en JSON, y lo que queremos en el programa es un objeto. Sin ella, habría que recorrer el texto a mano para extraer cada campo.
+
+La diferencia principal entre estas dos librerías es el enfoque. Con **Ktor** escribimos cada petición en el código (`client.get(...)`), lo que resulta directo para unas pocas llamadas. Con **Retrofit** describimos la API completa en una interfaz, y la librería genera las llamadas, lo que resulta ordenado cuando hay muchas. Además, Ktor funciona en varias plataformas, mientras que Retrofit está pensado para la JVM y Android.
+
 #### Ktor Client
-Ktor es un framework asíncrono creado por JetBrains. Su cliente es multiplataforma (funciona en JVM, Android, iOS, JS, Native), lo que lo hace ideal para proyectos KMP.
+Ktor es un framework asíncrono creado por JetBrains. Su cliente es multiplataforma (funciona en JVM, Android, iOS, JS, Native), lo que lo hace ideal para proyectos KMP. Por ejemplo, una aplicación para Android e iOS puede compartir todo su código de acceso a la red.
+
+Sus peticiones son funciones `suspend`: la corrutina se suspende mientras llega la respuesta, sin bloquear el hilo. El **motor** (en este caso, CIO) es la parte que hace realmente la comunicación, y se puede cambiar según la plataforma sin modificar el resto.
 
 **Dependencias necesarias (build.gradle.kts):**
 ```kotlin
@@ -128,7 +155,7 @@ fun main() = runBlocking {
 }
 ```
 
-**Ejemplo con deserialización automática de JSON:** gracias al plugin `ContentNegotiation` y a `kotlinx.serialization`, Ktor puede convertir directamente la respuesta JSON en un objeto Kotlin:
+**Ejemplo con deserialización automática de JSON:** gracias al plugin `ContentNegotiation` y a `kotlinx.serialization`, Ktor puede convertir directamente la respuesta JSON en un objeto Kotlin. Basta con marcar la clase con `@Serializable` y pedir el resultado con `.body()`. La opción `ignoreUnknownKeys` es importante: sin ella, la conversión fallaría si la API añade un campo que nuestra clase no tiene, algo muy frecuente, ya que no suele interesarnos todo lo que devuelve.
 
 ```kotlin
 import io.ktor.client.*
@@ -157,7 +184,7 @@ fun main() = runBlocking {
 ```
 
 #### Retrofit
-Retrofit (de Square) es el estándar de facto en el desarrollo nativo de Android. Su filosofía es convertir tu API HTTP en una interfaz Kotlin.
+Retrofit (de Square) es el estándar de facto en el desarrollo nativo de Android. Su filosofía es convertir tu API HTTP en una interfaz Kotlin. Cada operación de la API es un método anotado con su ruta, y llamarlo es como llamar a una función normal. Así, toda la API queda descrita en un mismo lugar, algo muy cómodo en una aplicación que utiliza decenas de operaciones.
 
 **Dependencias necesarias:**
 ```kotlin
@@ -218,7 +245,9 @@ En versiones antiguas de Retrofit los métodos devolvían un `Call<T>` que habí
 
 #### Servidor HTTP Básico
 
-El JDK incluye un servidor HTTP ligero (`com.sun.net.httpserver.HttpServer`) ideal para pruebas o servicios simples sin necesidad de desplegar un servidor pesado como Tomcat o Apache.
+El JDK incluye un servidor HTTP ligero (`com.sun.net.httpserver.HttpServer`) ideal para pruebas o servicios simples sin necesidad de desplegar un servidor pesado como Tomcat o Apache. Por ejemplo, permite crear una API falsa para probar un cliente, o que una herramienta interna muestre su estado.
+
+Cada **contexto** asocia una ruta con el código que la atiende, de modo que no hay que interpretar la petición a mano. La longitud se indica en bytes, y no en caracteres, porque es lo que se envía realmente: en UTF-8, un carácter como "¡" ocupa dos bytes y, si se indicara mal la longitud, el mensaje podría quedar cortado. Por último, se configura un `executor`, ya que sin él una petición lenta haría esperar a todas las demás, igual que en el servidor iterativo del Tema 3.
 
 ```kotlin
 import com.sun.net.httpserver.HttpServer
@@ -251,7 +280,9 @@ fun main() {
 
 ### FTP (File Transfer Protocol)
 
-FTP se utiliza para la transferencia de archivos. Implementar un cliente FTP desde cero con Sockets es complejo debido a que utiliza dos canales (uno de control y otro de datos).
+FTP se utiliza para la transferencia de archivos. Implementar un cliente FTP desde cero con Sockets es complejo debido a que utiliza dos canales (uno de control y otro de datos). Por el canal de control viajan las órdenes, y cada transferencia abre una conexión de datos aparte, algo que recuerda a una llamada telefónica en la que acordamos el envío de un paquete, que luego va por mensajería.
+
+A diferencia de HTTP, FTP **mantiene una sesión**: el servidor recuerda quién ha iniciado sesión y en qué carpeta se encuentra. Sigue siendo habitual, por ejemplo, para subir ficheros a un alojamiento web o para intercambiar ficheros con sistemas antiguos.
 
 En Java/Kotlin, la librería estándar no incluye un cliente FTP completo. Lo habitual es utilizar **Apache Commons Net** (`implementation("commons-net:commons-net:3.13.0")`).
 
@@ -278,6 +309,8 @@ ftp.disconnect()
 ### SMTP (Simple Mail Transfer Protocol)
 
 Para el envío de correos electrónicos, utilizamos SMTP. Al igual que con FTP, se suelen usar librerías especializadas como **Jakarta Mail** (antes JavaMail). Su implementación de referencia es Eclipse Angus Mail (`implementation("org.eclipse.angus:angus-mail:2.0.5")`), y las clases se importan del paquete `jakarta.mail`.
+
+Es lo que utiliza, por ejemplo, una web para enviar un correo de confirmación de registro o para restablecer una contraseña. En el ejemplo, las propiedades indican el servidor de correo, el puerto y que la conexión debe protegerse con TLS (`starttls`) antes de enviar las credenciales. El `Authenticator` proporciona el usuario y la contraseña cuando el servidor los pide.
 
 :::warning Contraseñas de aplicación
 Gmail y la mayoría de proveedores ya no permiten iniciar sesión por SMTP con la contraseña normal de la cuenta. Hay que activar la verificación en dos pasos y generar una **contraseña de aplicación**, o bien autenticarse con OAuth 2.0. Y, por supuesto, nunca se debe escribir la contraseña directamente en el código: se lee de una variable de entorno o de un fichero de configuración que no se sube al repositorio.
@@ -312,9 +345,11 @@ Transport.send(message)
 
 A veces, los protocolos estándar no se ajustan a nuestras necesidades y debemos definir nuestro propio protocolo sobre TCP/UDP (como vimos en el Tema 3), o bien construir una API REST sobre HTTP.
 
+Normalmente, conviene construir sobre HTTP, porque ya funciona con cualquier cliente, atraviesa los cortafuegos y dispone de muchas herramientas. Un protocolo propio tiene sentido cuando HTTP no encaja: por ejemplo, en un juego en el que el servidor debe enviar datos en todo momento a los jugadores, o en un sensor que debe enviar la menor cantidad de datos posible.
+
 Al desarrollar un servicio, debemos definir claramente:
-1.  **Formato del mensaje:** ¿Texto (JSON, XML) o Binario?
-2.  **Delimitadores:** ¿Cómo sabe el servidor que el mensaje ha terminado? (ej. salto de línea, longitud fija).
-3.  **Estados:** ¿Es una comunicación *stateless* (como HTTP) o con estado (como FTP)?
+1.  **Formato del mensaje:** ¿Texto (JSON, XML) o Binario? El texto es fácil de leer y depurar con herramientas como `nc`, mientras que el formato binario ocupa menos y se procesa más rápido.
+2.  **Delimitadores:** ¿Cómo sabe el servidor que el mensaje ha terminado? (ej. salto de línea, longitud fija). Es necesario porque, como vimos, TCP solo transmite un flujo de bytes, sin límites entre mensajes.
+3.  **Estados:** ¿Es una comunicación *stateless* (como HTTP) o con estado (como FTP)? Sin estado, cualquier servidor puede atender cualquier petición, lo cual facilita crecer, pero cada petición debe incluir todo lo necesario. Con estado, los mensajes pueden ser más cortos, pero el servidor debe recordar a cada cliente.
 
 En el siguiente apartado veremos cómo gestionar la concurrencia para que estos servicios puedan atender a miles de usuarios.

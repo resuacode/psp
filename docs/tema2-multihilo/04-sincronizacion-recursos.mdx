@@ -5,11 +5,23 @@ title: Sincronización y Compartición de Recursos
 
 # Sincronización y Compartición de Recursos entre Hilos
 
-La sincronización es uno de los aspectos más críticos y desafiantes de la programación multihilo. Cuando múltiples hilos acceden y modifican recursos compartidos, es necesario coordinar su acceso para evitar inconsistencias y errores.
+Como vimos en la introducción, los hilos de un proceso comparten la memoria. Eso hace muy fácil intercambiar datos entre ellos, pero también abre la puerta a que se pisen el trabajo unos a otros. **Sincronizar** es coordinar a los hilos para que esto no ocurra.
+
+Los mecanismos de este apartado no son intercambiables: cada uno resuelve un problema distinto y, a lo largo del apartado, veremos en qué situación encaja cada uno. Al final hay una tabla que resume cómo elegir.
+
+:::info Tres preguntas que conviene hacerse
+Casi todos los problemas de este apartado se reducen a una de estas tres preguntas:
+
+1. **¿Puede otro hilo colarse en mitad de mi operación?** Es un problema de *atomicidad*.
+2. **¿Ve este hilo los cambios que ha hecho otro?** Es un problema de *visibilidad*.
+3. **¿Tiene este hilo que esperar a que otro haga algo?** Es un problema de *coordinación*.
+:::
 
 ## El problema de los recursos compartidos
 
-Cuando múltiples hilos acceden simultáneamente a datos compartidos, pueden surgir problemas si no se implementa una sincronización adecuada. Veamos un ejemplo clásico:
+Un **recurso compartido** es cualquier cosa a la que acceden varios hilos: una variable, una lista, un fichero, una conexión a la base de datos... Si todos se limitan a leerlo y nadie lo modifica, no hay ningún problema. El peligro aparece cuando **al menos un hilo escribe**.
+
+Veamos un ejemplo clásico: diez hilos incrementan el mismo contador mil veces cada uno, así que al final debería valer 10000.
 
 ```kotlin
 var counter = 0
@@ -40,11 +52,34 @@ El código anterior producirá un valor menor que 10000 en la mayoría de las ej
 Si dos hilos ejecutan estos pasos al mismo tiempo, pueden sobrescribir los cambios del otro.
 :::
 
+Para ver por qué se pierden incrementos, supongamos que `counter` vale 5 y que el planificador intercala los hilos A y B de esta forma:
+
+| Paso | Hilo A | Hilo B | `counter` |
+|------|--------|--------|-----------|
+| 1 | Lee 5 | | 5 |
+| 2 | | Lee 5 | 5 |
+| 3 | Calcula 6 y lo escribe | | 6 |
+| 4 | | Calcula 6 y lo escribe | 6 |
+
+Se han hecho dos incrementos, pero el contador solo ha subido una vez: B trabajaba con un valor que ya estaba desfasado y ha machacado el resultado de A.
+
+:::tip ¿Qué significa que una operación sea atómica?
+Una operación es **atómica** cuando se ejecuta como una unidad indivisible: los demás hilos la ven sin empezar o ya terminada, nunca a medias, y nadie puede colarse en mitad.
+
+`counter++` parece una sola operación porque ocupa una sola línea, pero son tres pasos, y entre cualquiera de ellos el planificador puede cambiar de hilo. Pasa lo mismo fuera de la programación: comprobar que queda una entrada para un concierto y venderla tienen que ser un único paso. Si no, dos personas pueden ver que queda una y comprarla las dos.
+:::
+
+Por eso, la zona de código que accede al recurso compartido y que no debe ejecutar más de un hilo a la vez se llama **sección crítica**. Y cuando una clase se puede usar desde varios hilos sin que se produzcan estos errores, decimos que es **thread-safe** (segura frente a hilos).
+
 ## Condiciones de carrera (Race Conditions)
 
 Una **condición de carrera** ocurre cuando el resultado de un programa depende del orden de ejecución de los hilos, lo cual no está controlado. Esto genera comportamientos impredecibles y errores difíciles de reproducir.
 
+Lo más traicionero es que el programa puede funcionar bien cientos de veces y fallar justo cuando hay más carga, porque es entonces cuando es más probable que los hilos se intercalen en el peor momento. Por ejemplo, un sistema de reservas puede pasar todas las pruebas y vender dos veces el mismo asiento el día que se abre la venta y entran miles de personas a la vez.
+
 ### Ejemplo de condición de carrera
+
+Este ejemplo es el mismo problema del contador en un caso más realista: cinco hilos hacen ingresos en la misma cuenta. El `Thread.sleep(1)` simula un procesamiento y agranda el hueco entre leer el saldo y escribir el nuevo, de modo que casi todos los hilos trabajan con un saldo desfasado y se pierden muchos ingresos.
 
 ```kotlin
 class BankAccount(private var balance: Double = 0.0) {
@@ -78,11 +113,17 @@ fun main() {
 
 ## Mecanismos de sincronización
 
-Kotlin y la JVM proporcionan varios mecanismos para sincronizar el acceso a recursos compartidos:
+Kotlin y la JVM proporcionan varios mecanismos para sincronizar el acceso a recursos compartidos. Empezamos por el más general y, después, veremos los que resuelven casos concretos de forma más eficiente o con más control.
 
 ### 1. Palabra clave synchronized
 
-El bloque `synchronized` garantiza que solo un hilo pueda ejecutar el código dentro del bloque a la vez:
+Es el mecanismo básico y la opción por defecto cuando hay que proteger un estado compartido. Funciona como el aseo de un bar con una sola llave: quien la tiene entra, y los demás esperan en la puerta hasta que la devuelva.
+
+`synchronized` garantiza que solo un hilo pueda ejecutar el código protegido a la vez. Los demás hilos que lo intenten quedan en estado **bloqueado** hasta que el primero salga, y la JVM libera el bloqueo automáticamente al salir, incluso si se ha producido una excepción.
+
+**Cuándo usarlo:** cuando hay que hacer varias operaciones como si fueran una sola, por ejemplo comprobar el saldo y restarlo, o actualizar a la vez el stock de un producto y el total de un pedido.
+
+En Kotlin se puede usar de dos formas. La primera es marcar el método completo con la anotación `@Synchronized`:
 
 ```kotlin
 class SafeCounter {
@@ -115,7 +156,9 @@ fun main() {
 }
 ```
 
-También podemos usar bloques synchronized en cualquier objeto:
+Fíjate en que también se sincroniza `getCount()`, aunque solo lee. Si la lectura no pasara por el mismo bloqueo, un hilo no tendría garantizado ver el último valor escrito por otro.
+
+La segunda forma es usar un bloque `synchronized` sobre cualquier objeto. Tiene dos ventajas respecto a `@Synchronized`, que bloquea el objeto completo (`this`) durante todo el método: podemos proteger solo las líneas que lo necesitan y, si el objeto de bloqueo es privado, ningún código externo puede interferir bloqueándolo.
 
 ```kotlin
 class BankAccount(private var balance: Double = 0.0) {
@@ -145,11 +188,23 @@ class BankAccount(private var balance: Double = 0.0) {
 
 :::tip Monitor implícito
 Cada objeto en Java/Kotlin tiene un monitor implícito. Cuando un hilo entra en un bloque synchronized, adquiere el bloqueo del monitor y otros hilos deben esperar hasta que se libere.
+
+La consecuencia práctica es que **todos los accesos a un mismo dato deben sincronizarse sobre el mismo objeto**. Si un método usa `lock1` y otro `lock2`, cada uno tiene su propia "llave" y ambos pueden entrar a la vez, por lo que el dato queda sin proteger.
 :::
+
+En `withdraw()` se ve bien por qué hay que proteger el bloque entero: comprobar el saldo y restarlo deben ser una única operación. Si se protegieran por separado, dos hilos podrían comprobar a la vez que hay saldo suficiente y retirar los dos, dejando la cuenta en negativo.
 
 ### 2. Clases atómicas
 
-Java proporciona clases atómicas en el paquete `java.util.concurrent.atomic` que garantizan operaciones thread-safe sin necesidad de sincronización explícita:
+`synchronized` hace esperar a los hilos, y eso es excesivo si lo único que queremos proteger es una variable. Para ese caso, Java proporciona clases atómicas en el paquete `java.util.concurrent.atomic`, que garantizan operaciones thread-safe sin necesidad de sincronización explícita.
+
+La diferencia está en cómo evitan el conflicto. `synchronized` es **pesimista**: da por hecho que habrá conflicto y hace pasar a los hilos de uno en uno. Las clases atómicas son **optimistas**: el hilo calcula el nuevo valor y le pide al procesador que lo guarde *solo si la variable no ha cambiado desde que la leyó*; si ha cambiado, vuelve a intentarlo. Ningún hilo se queda bloqueado esperando a otro.
+
+**Cuándo usarlas:** cuando el estado compartido es **un único valor** que se actualiza con operaciones sencillas, como un contador de visitas, un generador de identificadores o el número de tareas procesadas.
+
+**Cuándo no sirven:** cuando hay que mantener coherentes **varios datos a la vez**. En una transferencia, restar de una cuenta y sumar en otra serían dos operaciones atómicas por separado, pero el conjunto no lo sería: otro hilo podría ver el dinero "desaparecido" entre ambas. Ahí hace falta un bloqueo.
+
+Este es el mismo contador de antes, ahora sin bloqueos y sin perder incrementos:
 
 ```kotlin
 import java.util.concurrent.atomic.AtomicInteger
@@ -186,6 +241,10 @@ fun main() {
 
 #### Operaciones atómicas comunes
 
+Cada método hace de una sola vez lo que con una variable normal serían varios pasos. La única diferencia entre `incrementAndGet()` y `getAndIncrement()` es qué valor devuelven: el nuevo (como `++i`) o el anterior (como `i++`). Por ejemplo, un generador de identificadores que quiera empezar en 0 usaría `getAndIncrement()`.
+
+`compareAndSet(esperado, nuevo)` es la operación en la que se basan todas las demás: solo cambia el valor si sigue siendo el esperado, y devuelve si lo ha conseguido. Sirve, por ejemplo, para que entre varios hilos solo uno consiga activar algo: el que logre pasar de "libre" a "ocupado". En el siguiente código devuelve `false`, porque cuando se ejecuta el valor ya no es 10, sino 20.
+
 ```kotlin
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -215,7 +274,15 @@ fun main() {
 
 ### 3. Locks explícitos (ReentrantLock)
 
-Los locks explícitos ofrecen más flexibilidad que synchronized:
+Con `synchronized`, un hilo que encuentra el bloqueo ocupado no tiene alternativa: espera todo lo que haga falta. Los locks explícitos son objetos que bloqueamos y desbloqueamos nosotros, y ofrecen más flexibilidad, sobre todo la posibilidad de **no quedarse esperando**.
+
+Se llaman *reentrantes* porque el hilo que ya tiene el lock puede volver a adquirirlo sin bloquearse a sí mismo (por ejemplo, si un método protegido llama a otro protegido por el mismo lock). `synchronized` también funciona así.
+
+**Cuándo usarlos:** cuando `synchronized` se queda corto. Por ejemplo, un programa que quiere usar una impresora compartida, pero, si está ocupada, prefiere avisar al usuario en lugar de dejarlo esperando; o un servicio que quiere esperar un recurso como máximo 2 segundos y, si no, devolver un error. Si no necesitamos nada de esto, `synchronized` es más sencillo y no podemos olvidarnos de liberarlo.
+
+La función `withLock` adquiere el lock y lo libera al terminar el bloque, aunque haya una excepción. Si llamáramos a `lock()` y `unlock()` a mano, tendríamos que poner `unlock()` en un `finally`, como hace `tryTransfer()`: si un hilo se olvida de liberar el lock, los demás se quedarán esperando para siempre.
+
+En `tryTransfer()` se aprovecha `tryLock()`, que devuelve `false` de inmediato si el lock está ocupado. Si no se consiguen los dos locks, se libera el que se tenga y se devuelve `false`, de modo que quien llama puede volver a intentarlo más tarde. Veremos que esto evita un interbloqueo.
 
 ```kotlin
 import java.util.concurrent.locks.ReentrantLock
@@ -276,7 +343,16 @@ class BankAccountWithLock(private var balance: Double = 0.0) {
 
 ### 4. ReadWriteLock
 
-Optimiza el acceso cuando hay muchas lecturas y pocas escrituras:
+Dos hilos que solo leen no pueden estropearse nada, así que hacerlos esperar con un bloqueo normal es una pérdida de tiempo. Un `ReadWriteLock` distingue dos modos:
+
+- **Lectura**: pueden entrar varios hilos a la vez, siempre que nadie esté escribiendo.
+- **Escritura**: entra un solo hilo, y mientras tanto nadie puede ni leer ni escribir.
+
+Las lecturas también pasan por el lock porque, si no, un hilo podría leer los datos cuando otro los está modificando a medias.
+
+**Cuándo usarlo:** cuando hay muchas lecturas y pocas escrituras, como el catálogo de una tienda que miles de usuarios consultan y que se actualiza un par de veces al día, o una configuración que se lee continuamente y casi nunca cambia. Si las escrituras son frecuentes, los lectores pasarán mucho tiempo esperando igualmente y no se gana nada frente a un lock normal.
+
+En el ejemplo, `read()` devuelve una copia con `toList()`. Así, quien la recibe puede recorrerla tranquilamente después de liberar el lock, aunque otro hilo escriba mientras tanto en la lista original.
 
 ```kotlin
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -334,7 +410,13 @@ fun main() {
 
 Un **deadlock** o interbloqueo ocurre cuando dos o más hilos están esperando indefinidamente por recursos que están siendo retenidos por los otros hilos.
 
+Imagina a dos personas que tienen que firmar un contrato y solo hay un bolígrafo y una copia. Una coge el bolígrafo y la otra la copia, y ninguna suelta lo que tiene hasta conseguir lo que le falta. Se quedarán así para siempre. Es el precio de sincronizar: los bloqueos que usamos para proteger los datos pueden hacer que el programa se quede parado, sin ningún error ni consumo de CPU.
+
+Suele aparecer cuando una operación necesita **varios bloqueos a la vez**. El caso típico es una transferencia bancaria: se bloquean las dos cuentas para que no cambien durante la operación, y dos transferencias en sentidos opuestos pueden bloquearse mutuamente.
+
 ### Ejemplo de deadlock
+
+En este ejemplo, cada hilo coge un lock y luego intenta coger el otro. El `Thread.sleep(100)` da tiempo a que ambos hilos tengan ya su primer lock, de modo que el interbloqueo se produce casi siempre:
 
 ```kotlin
 val lock1 = Any()
@@ -378,7 +460,18 @@ Un deadlock requiere estas cuatro condiciones simultáneamente:
 3. **No apropiación**: Los recursos no pueden ser quitados forzosamente
 4. **Espera circular**: Existe una cadena circular de hilos esperando recursos
 
+En el ejemplo anterior se cumplen las cuatro: cada lock solo lo puede tener un hilo, cada hilo se queda con su lock mientras espera el otro, nadie puede quitárselo, y el hilo 1 espera al 2 mientras el 2 espera al 1.
+
+Saber esto es útil porque **basta con romper una sola condición para que el deadlock sea imposible**.
+
 ### Prevención de deadlocks
+
+Las dos técnicas más habituales rompen estas condiciones:
+
+- **Adquirir siempre los locks en el mismo orden** rompe la espera circular. Es la técnica más utilizada cuando siempre podemos esperar a que los recursos queden libres.
+- **Usar `tryLock()` y soltar lo que se tiene si no se consigue el resto**, como en `tryTransfer()`, rompe la retención y espera. Encaja cuando la operación se puede reintentar más tarde o cancelar.
+
+El siguiente ejemplo usa la primera técnica. Para ordenar los locks hace falta un criterio común a todos los hilos, y aquí se usa el identificador de la cuenta. Tanto la transferencia de la cuenta 1 a la 2 como la de la 2 a la 1 bloquean primero la cuenta 1. El hilo que la consiga podrá continuar y el otro esperará sin retener nada, por lo que no se puede formar un ciclo.
 
 ```kotlin
 import java.util.concurrent.locks.ReentrantLock
@@ -427,7 +520,20 @@ fun main() {
 
 ## Colecciones concurrentes
 
-Java proporciona colecciones thread-safe especializadas:
+Las colecciones normales (`mutableListOf`, `mutableMapOf`...) no están preparadas para que varios hilos las modifiquen a la vez: pueden perder elementos, lanzar excepciones o quedar corruptas. Podríamos protegerlas con un bloqueo, pero haríamos pasar de uno en uno a todos los hilos para cualquier operación.
+
+Para evitarlo, Java proporciona colecciones thread-safe especializadas, que ya incluyen la sincronización y están optimizadas para un patrón de uso concreto. Por eso, lo importante es elegir la que encaja con ese patrón:
+
+| Colección | Cómo funciona | Situación típica |
+|-----------|---------------|------------------|
+| `CopyOnWriteArrayList` | Cada escritura copia la lista entera. Las lecturas no se bloquean nunca, pero escribir es caro. | Muchas lecturas y muy pocas escrituras, como una lista de suscriptores que se recorre para avisar a todos. |
+| `ConcurrentHashMap` | Varios hilos pueden leer y escribir a la vez, sin un único bloqueo para todo el mapa. | Datos a los que se accede por clave desde muchos hilos, como una caché o las sesiones de los usuarios. |
+| `ConcurrentLinkedQueue` | Cola que **no bloquea**: si está vacía, al pedir un elemento devuelve `null` y el hilo sigue. | El consumidor tiene otras cosas que hacer si no hay elementos. |
+| `LinkedBlockingQueue` y `ArrayBlockingQueue` | Cola que **bloquea**: el hilo espera si no puede sacar o, si tiene límite, meter un elemento. | El consumidor solo existe para procesar elementos, como en el patrón productor-consumidor. |
+
+:::warning Thread-safe no significa que todo lo sea
+Cada operación individual de estas colecciones es segura, pero **una secuencia de operaciones no lo es**. Hacer `get` para leer un contador y luego `put` con el valor más uno es, otra vez, el problema de `counter++`: otro hilo puede colarse entre ambas llamadas. Por eso, en el ejemplo se usa `compute`, que hace toda la actualización como una sola operación atómica.
+:::
 
 ```kotlin
 import java.util.concurrent.*
@@ -465,6 +571,21 @@ fun main() {
 
 ### BlockingQueue para productor-consumidor
 
+En el patrón **productor-consumidor**, unos hilos generan trabajo y otros lo procesan, a menudo a distinta velocidad. Es lo que ocurre en la cocina de un restaurante: los camareros (productores) dejan comandas en una barra y los cocineros (consumidores) las van cogiendo. Los camareros no tienen que esperar a que el plato esté hecho, y los cocineros no necesitan saber quién tomó la comanda. Otros ejemplos son los trabajos que llegan a una impresora o un servidor que recibe imágenes y las procesa con varios hilos.
+
+Una **cola bloqueante** es la pieza que conecta ambos lados y resuelve las dos situaciones problemáticas:
+
+| Situación | Operación | Qué ocurre | Por qué interesa |
+|-----------|-----------|------------|------------------|
+| La cola está **vacía** | `take()` | El consumidor se bloquea hasta que llegue un elemento. | No gasta CPU preguntando continuamente si hay algo. |
+| La cola está **llena** | `put()` | El productor se bloquea hasta que quede un hueco. | Si se produce más rápido de lo que se consume, el productor se frena en lugar de llenar la memoria. |
+
+Sin una cola bloqueante, tendríamos que programar a mano un monitor como el que vimos en el Tema 1: una lista, un lock, condiciones de espera y avisos. Con ella, los hilos no necesitan ningún bloqueo propio, porque toda la coordinación está dentro de la cola.
+
+En el ejemplo, el productor genera un elemento cada 100 ms y el consumidor tarda 150 ms en procesarlo, así que la cola se va llenando y llega un momento en el que `put()` frena al productor.
+
+Falta un detalle: ¿cómo sabe el consumidor que ya no llegarán más elementos? Como `take()` esperaría para siempre, el productor envía un valor especial (`-1`) que significa "se acabó" y hace que el consumidor salga del bucle. Si hubiera varios consumidores, habría que enviar un valor especial para cada uno.
+
 ```kotlin
 import java.util.concurrent.ArrayBlockingQueue
 import kotlin.concurrent.thread
@@ -500,7 +621,11 @@ fun main() {
 
 ## Volatile y visibilidad de memoria
 
-La palabra clave `@Volatile` garantiza que los cambios en una variable sean visibles inmediatamente para todos los hilos:
+Hasta ahora nos hemos centrado en que los hilos no se pisen, pero hay otro problema menos evidente: **un hilo puede no ver lo que ha escrito otro**. Por rendimiento, cada núcleo del procesador trabaja con su propia caché y la JVM puede optimizar el código dando por hecho que una variable no cambia si el hilo no la modifica. Así, un hilo puede quedarse consultando una copia antigua del valor, incluso de forma indefinida.
+
+La anotación `@Volatile` garantiza que los cambios en una variable sean visibles inmediatamente para todos los hilos, porque las lecturas y escrituras van siempre a la memoria principal.
+
+**Cuándo usarlo:** cuando un hilo escribe un valor y los demás solo lo leen, y el nuevo valor no depende del anterior. El caso típico es una bandera para pedir a un hilo que se detenga, como en el ejemplo: sin `@Volatile`, el hilo trabajador podría no enterarse nunca de que `running` ha pasado a `false` y no terminar.
 
 ```kotlin
 class SharedFlag {
@@ -543,9 +668,28 @@ val atomicCounter = AtomicInteger(0)
 ```
 :::
 
+Volviendo a las preguntas del principio, esta tabla resume qué garantiza cada mecanismo:
+
+| Mecanismo | Atomicidad | Visibilidad | Uso típico |
+|-----------|-----------|-------------|------------|
+| `@Volatile` | No | Sí | Una bandera que escribe un hilo y leen otros |
+| Clases atómicas | Sí, en una operación sobre una variable | Sí | Un contador o un identificador compartido |
+| `synchronized` y locks | Sí, en todo el bloque | Sí | Varias operaciones o varios datos relacionados |
+
 ## Semáforos
 
-Los semáforos limitan el número de hilos que pueden acceder a un recurso:
+Un lock deja pasar a un único hilo, pero a veces un recurso admite varios usuarios a la vez, aunque no ilimitados. Es lo que ocurre en un aparcamiento: mientras queden plazas, los coches entran; cuando se llena, esperan a que salga alguno.
+
+Los semáforos limitan el número de hilos que pueden acceder a un recurso. Se crean con un número de **permisos**: `acquire()` coge uno (o espera si no quedan) y `release()` lo devuelve, normalmente en un `finally` para no perderlo si hay una excepción.
+
+**Cuándo usarlos:** para limitar un acceso, por ejemplo a un máximo de 10 conexiones a la base de datos, a 3 descargas simultáneas o al número de peticiones que admite una API externa.
+
+Dos diferencias importantes frente a un lock:
+
+- Un semáforo **no tiene propietario**: un hilo puede hacer `release()` aunque no haya hecho `acquire()`. Por eso también sirve para que un hilo avise a otro.
+- Un semáforo de N permisos **no protege los datos**: deja entrar a N hilos a la vez. Si esos hilos modifican una variable compartida, siguen necesitando sincronizarse entre sí.
+
+En el ejemplo, 10 hilos compiten por 3 permisos, así que veremos que trabajan de tres en tres:
 
 ```kotlin
 import java.util.concurrent.Semaphore
@@ -574,9 +718,18 @@ fun main() {
 
 ## CountDownLatch y CyclicBarrier
 
+Estos dos mecanismos no protegen ningún dato: sirven para **coordinar en qué momento avanza cada hilo**. La diferencia está en quién espera a quién:
+
+- `CountDownLatch`: unos hilos esperan a que otros **terminen algo**.
+- `CyclicBarrier`: un grupo de hilos **se esperan entre sí**.
+
 ### CountDownLatch
 
-Permite que uno o más hilos esperen hasta que se completen un conjunto de operaciones:
+Permite que uno o más hilos esperen hasta que se completen un conjunto de operaciones. Funciona como una cuenta atrás: se crea con un número, cada operación terminada lo decrementa con `countDown()`, y los hilos que han llamado a `await()` continúan cuando llega a cero. Es como un autobús que no sale hasta que se han subido todos los pasajeros de la lista.
+
+**Cuándo usarlo:** cuando una aplicación no puede empezar a atender peticiones hasta haber cargado la configuración, conectado con la base de datos y preparado la caché, y cada tarea se hace en un hilo.
+
+¿Por qué no usar `join()`? Porque `join()` espera a que un hilo **termine por completo** y necesita tener una referencia a ese hilo. Con un latch, lo que se espera es un **evento**: el hilo puede avisar con `countDown()` y seguir trabajando, y quien espera no necesita saber qué hilos hay. Además, el latch es de un solo uso: cuando llega a cero, no se puede reiniciar.
 
 ```kotlin
 import java.util.concurrent.CountDownLatch
@@ -602,7 +755,13 @@ fun main() {
 
 ### CyclicBarrier
 
-Permite que un conjunto de hilos esperen entre sí hasta que todos alcancen un punto común:
+Permite que un conjunto de hilos esperen entre sí hasta que todos alcancen un punto común. Es como un grupo de amigos de excursión que quedan en reunirse en cada mirador: quien llega primero espera, y cuando están todos, siguen juntos hasta el siguiente.
+
+Cada hilo llama a `await()` al llegar a la barrera y se queda esperando hasta que hayan llegado todos. Entonces se ejecuta la acción opcional de la barrera, si se ha indicado, y todos continúan. Se llama *cíclica* porque, a diferencia del latch, **se puede reutilizar**: en el ejemplo sirve para las fases 1 y 2.
+
+**Cuándo usarla:** en trabajos por fases en los que ningún hilo puede empezar la siguiente hasta que todos acaben la actual. Por ejemplo, en una simulación en la que cada hilo calcula una parte del mapa y no se puede pasar al siguiente paso hasta tener todas las partes, o en un juego multijugador en el que la partida no empieza hasta que todos han cargado el nivel.
+
+Eso sí, si uno de los hilos nunca llega a la barrera, los demás se quedan esperando.
 
 ```kotlin
 import java.util.concurrent.CyclicBarrier
@@ -630,6 +789,15 @@ fun main() {
 ```
 
 ## Ejemplo práctico: Sistema productor-consumidor completo
+
+Este ejemplo combina varios de los mecanismos anteriores. Lo interesante es ver por qué se usa cada uno:
+
+- **`ArrayBlockingQueue`** reparte las tareas entre productores y consumidores, y frena a los productores si la cola se llena.
+- **`AtomicInteger`** lleva los contadores de tareas, porque cada uno es un único valor compartido por varios hilos.
+- **`@Volatile`** en `running` permite que todos los hilos vean la orden de parar. Basta con esto porque el valor solo cambia de `true` a `false` y no depende del anterior.
+- **`poll(1, TimeUnit.SECONDS)`** sustituye a `take()` en los consumidores. Como `take()` podría esperar para siempre con la cola vacía, el consumidor nunca volvería a comprobar `running`. Con `poll`, espera como máximo un segundo y vuelve a la condición del bucle. Es una alternativa al valor especial del ejemplo anterior.
+
+Hay que tener en cuenta que los productores siguen usando `put()`: si al parar la cola estuviera llena y ya no quedaran consumidores, un productor se quedaría bloqueado. En este ejemplo es poco probable, porque los consumidores son más rápidos.
 
 ```kotlin
 import java.util.concurrent.ArrayBlockingQueue
@@ -696,15 +864,34 @@ fun main() {
 }
 ```
 
+## Cómo elegir el mecanismo adecuado
+
+Esta tabla resume los mecanismos de este apartado según la situación:
+
+| Necesito... | Mecanismo | Ejemplo |
+|-------------|-----------|---------|
+| Actualizar un único valor compartido | Clases atómicas | Contador de visitas |
+| Avisar a otros hilos con una bandera | `@Volatile` | Orden de detener un hilo |
+| Hacer varias operaciones como si fueran una | `synchronized` | Comprobar el saldo y retirar |
+| Lo anterior, sin esperar indefinidamente | `ReentrantLock` | Usar la impresora solo si está libre |
+| Permitir muchos lectores y pocos escritores | `ReadWriteLock` | Catálogo de una tienda |
+| Compartir una colección entre hilos | Colecciones concurrentes | Caché con `ConcurrentHashMap` |
+| Pasar trabajo de unos hilos a otros | `BlockingQueue` | Cola de impresión |
+| Limitar cuántos hilos usan algo a la vez | `Semaphore` | Máximo de 10 conexiones a la base de datos |
+| Esperar a que terminen varias tareas | `CountDownLatch` | Inicialización de una aplicación |
+| Que varios hilos avancen por fases a la vez | `CyclicBarrier` | Simulación por pasos |
+
+Si hay varias opciones válidas, suele ser mejor la de más alto nivel que resuelva el problema: una cola bloqueante o una colección concurrente es menos propensa a errores que combinar locks a mano.
+
 ## Conclusión
 
 La sincronización es esencial para la programación multihilo correcta. Los puntos clave son:
 
-1. Identificar recursos compartidos
-2. Elegir el mecanismo de sincronización apropiado
+1. Identificar recursos compartidos: sin datos compartidos que alguien modifique, no hay nada que sincronizar
+2. Elegir el mecanismo de sincronización apropiado para cada situación
 3. Evitar deadlocks mediante ordenamiento de locks
-4. Usar colecciones concurrentes cuando sea posible
-5. Minimizar la sección crítica
+4. Usar colecciones concurrentes cuando sea posible, en lugar de proteger colecciones normales a mano
+5. Minimizar la sección crítica: mientras un hilo está dentro, los demás esperan, por lo que cuanto más larga sea, más se parecerá el programa a uno secuencial
 6. Considerar usar abstracciones de más alto nivel (ExecutorService, corrutinas)
 
 En la siguiente sección veremos cómo depurar y documentar aplicaciones multihilo efectivamente.

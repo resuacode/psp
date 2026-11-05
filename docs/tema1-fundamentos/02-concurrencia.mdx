@@ -5,31 +5,42 @@ title: Introducción a la Programación Concurrente y Paralela
 
 # Introducción a la Programación Concurrente y Paralela
 
-La programación concurrente hace referencia a la capacidad de un sistema para ejecutar múltiples tareas de manera simultánea, aprovechando al máximo los recursos disponibles. Esto se logra mediante la interleaving de tareas, donde el sistema alterna entre diferentes tareas en ejecución, dando la impresión de que se están ejecutando al mismo tiempo. 
+La programación concurrente hace referencia a la capacidad de un sistema para gestionar múltiples tareas que progresan durante el mismo periodo de tiempo, aprovechando al máximo los recursos disponibles. Esto se logra mediante el *interleaving* (intercalado) de tareas, donde el sistema alterna entre diferentes tareas en ejecución, dando la impresión de que se están ejecutando al mismo tiempo. 
 
 La programación paralela, por otro lado, implica la ejecución simultánea de múltiples tareas en diferentes núcleos de procesamiento, lo que puede mejorar significativamente el rendimiento en sistemas con múltiples procesadores.
 
 Esto es posible gracias a que a día de hoy los procesadores cuentan con múltiples núcleos, lo que permite la ejecución de múltiples hilos de manera simultánea.
 
+La diferencia se entiende mejor con un ejemplo cotidiano. Imagina que tienes que preparar la comida:
+
+- **Concurrencia:** cocinas tú solo. Pones el agua a hervir y, mientras se calienta, cortas la verdura y vas removiendo la salsa. Solo haces una cosa en cada instante, pero las tres tareas avanzan porque vas alternando entre ellas.
+- **Paralelismo:** cocináis dos personas. Una corta la verdura mientras la otra remueve la salsa, y las dos cosas ocurren realmente al mismo tiempo.
+
+Por tanto, la concurrencia se refiere a cómo **organizamos** varias tareas, y el paralelismo a cómo se **ejecutan** físicamente. Un programa concurrente puede funcionar en un solo núcleo, alternando las tareas, o aprovechar varios núcleos para ejecutarlas en paralelo si están disponibles.
+
+Cada enfoque ayuda en situaciones distintas. Si las tareas pasan mucho tiempo esperando, como un servidor que espera las respuestas de la base de datos, la concurrencia permite aprovechar esas esperas para atender otras tareas, aunque solo haya un núcleo. Si las tareas requieren muchos cálculos, como renderizar un vídeo, lo que acelera el trabajo es tener varios núcleos que trabajen a la vez.
+
 :::tip Núcleo vs hilo
 Es habitual a la hora de hablar de procesadores, referirse a los núcleos y hilos como si fueran lo mismo, pero en realidad son conceptos diferentes. 
 
-Un núcleo es la unidad física de procesamiento en un CPU, mientras que un hilo es una unidad de ejecución dentro de un proceso. Un núcleo puede ejecutar múltiples hilos a través de técnicas como el hyper-threading. 
+Un núcleo es la unidad física de procesamiento en un CPU, mientras que un hilo es una unidad de ejecución dentro de un proceso. Un núcleo puede ejecutar múltiples hilos alternando entre ellos.
 
-Es por esto que es habitual ver términos como "núcleo" e "hilo" utilizados indistintamente, aunque se refieren a conceptos diferentes.
+La confusión viene de que, en las características de un procesador, también se habla de "hilos": es el número de hilos que puede atender a la vez. Por ejemplo, un procesador de "8 núcleos y 16 hilos" tiene 8 núcleos físicos y, gracias a técnicas como el hyper-threading, cada uno puede atender 2 hilos a la vez.
 :::
 
 ## Característica de la programación concurrente
 
-La programación concurrente tiene una serie de características especiales o diferentes con respecto a la programación más tradicional:
+La programación concurrente tiene una serie de características especiales o diferentes con respecto a la programación más tradicional. En un programa secuencial, las instrucciones se ejecutan siempre en el mismo orden, y eso deja de ser así en cuanto hay varias tareas a la vez:
 
-1. **Interleaving**: Las tareas se ejecutan de manera intercalada, lo que permite que el sistema responda a múltiples eventos al mismo tiempo.
-2. **Sincronización**: Es necesario coordinar el acceso a recursos compartidos para evitar condiciones de carrera y garantizar la consistencia de los datos.
-3. **Desempeño**: La programación concurrente puede mejorar el rendimiento al aprovechar mejor los recursos del sistema, especialmente en sistemas con múltiples núcleos.
-4. **Escalabilidad**: Las aplicaciones concurrentes pueden escalar mejor en entornos distribuidos, donde múltiples instancias de una aplicación pueden ejecutarse en diferentes nodos.
+1. **Interleaving**: Las tareas se ejecutan de manera intercalada, lo que permite que el sistema responda a múltiples eventos al mismo tiempo. Por ejemplo, un reproductor de música sigue sonando mientras buscas otra canción. El sistema decide cómo se intercalan, y ese orden puede variar de una ejecución a otra.
+2. **Sincronización**: Es necesario coordinar el acceso a recursos compartidos para evitar condiciones de carrera y garantizar la consistencia de los datos. Por ejemplo, si dos tareas modifican el mismo saldo, deben hacerlo por turnos.
+3. **Desempeño**: La programación concurrente puede mejorar el rendimiento al aprovechar mejor los recursos del sistema, especialmente en sistemas con múltiples núcleos. Por ejemplo, un servidor puede seguir atendiendo a otros clientes mientras uno espera una respuesta de la base de datos.
+4. **Escalabilidad**: Las aplicaciones concurrentes pueden escalar mejor en entornos distribuidos, donde múltiples instancias de una aplicación pueden ejecutarse en diferentes nodos. Por ejemplo, una tienda online puede añadir más servidores durante las rebajas.
 
 :::tip ¿Qué son las condiciones de carrera?
 La **condición** **de** **carrera** o *race condition* se produce cuando dos o más hilos acceden a un recurso compartido y tratan de cambiarlo al mismo tiempo. Si el acceso no está debidamente sincronizado, el resultado final puede depender del orden en que se ejecutan los hilos, lo que lleva a comportamientos inesperados y errores difíciles de reproducir.  
+
+Por ejemplo, dos personas compran a la vez la última entrada de un concierto: ambas consultan que queda una y las dos la compran. Si una de ellas hubiera comprado la entrada un instante antes, no habría habido problema, y por eso se dice que el resultado depende de quién gane la "carrera".
 
 Veremos este concepto a nivel práctico más adelante, pero es importante tenerlo en cuenta al diseñar sistemas concurrentes. 
 :::
@@ -67,6 +78,18 @@ Por otro lado, la **programación distribuida** se refiere a la ejecución de ta
 
 Ambos enfoques son fundamentales para el desarrollo de aplicaciones modernas y se utilizan en conjunto para abordar problemas complejos que requieren tanto paralelismo como distribución.
 
+La principal diferencia está en la memoria. En la programación paralela, las tareas suelen estar en la misma máquina y pueden compartir memoria. En la distribuida, cada máquina tiene la suya, de modo que la única forma de compartir información es enviar mensajes por la red, que es más lenta y puede fallar.
+
+| | Programación paralela | Programación distribuida |
+|---|----------------------|--------------------------|
+| **Dónde se ejecuta** | Una máquina con varios núcleos | Varias máquinas conectadas en red |
+| **Cómo se comunican las tareas** | Normalmente, memoria compartida | Mensajes por la red |
+| **Cómo se aumenta la capacidad** | Con una máquina más potente | Añadiendo más máquinas |
+| **Qué ocurre si falla una máquina** | Se detiene todo | Las demás pueden seguir funcionando |
+| **Situación típica** | Aplicar un filtro a una imagen o un vídeo | Una web con millones de usuarios repartidos por todo el mundo |
+
+Para elegir, la pregunta es si una sola máquina es suficiente. Si es así, la opción paralela es más simple. Si los datos o los usuarios no caben en una máquina, si están en lugares distintos o si el servicio debe seguir funcionando aunque una máquina se caiga, hace falta distribuir.
+
 ### Ventajas y desventajas
 
 La programación paralela ofrece una serie de ventajas con respecto a la programación secuencial, entre las que se incluyen:
@@ -83,14 +106,14 @@ Sin embargo, la programación paralela también presenta desafíos y desventajas
 
 2. **Depuración**: Los errores en aplicaciones paralelas pueden ser más difíciles de reproducir y depurar, lo que puede aumentar el tiempo de desarrollo.
 
-3. **Sobrecarga de comunicación**: En algunos casos, la comunicación entre hilos o procesos puede introducir una sobrecarga que contrarresta las ventajas de la paralelización.
+3. **Sobrecarga de comunicación**: En algunos casos, la comunicación entre hilos o procesos puede introducir una sobrecarga que contrarresta las ventajas de la paralelización. Por eso, duplicar los núcleos no significa que un programa tarde la mitad: pasa lo mismo cuando hay tantos cocineros en una cocina pequeña que pasan más tiempo coordinándose que cocinando.
 
 La programación distribuida, por su parte, también tiene sus propias ventajas y desventajas:
 
 1. **Ventajas**:
-   - **Escalabilidad**: La programación distribuida permite escalar aplicaciones fácilmente al agregar más nodos a la red.
-   - **Tolerancia a fallos**: Los sistemas distribuidos pueden ser más resilientes a fallos, ya que los componentes pueden ejecutarse en diferentes máquinas.
+   - **Escalabilidad**: La programación distribuida permite escalar aplicaciones fácilmente al agregar más nodos a la red. Por ejemplo, una plataforma de vídeo puede añadir servidores cuando se estrena una serie muy esperada.
+   - **Tolerancia a fallos**: Los sistemas distribuidos pueden ser más resilientes a fallos, ya que los componentes pueden ejecutarse en diferentes máquinas. Si un servidor se avería, otro puede atender sus peticiones.
 
 2. **Desventajas**:
-   - **Latencia**: La comunicación entre nodos puede introducir latencia, lo que puede afectar el rendimiento.
-   - **Complejidad de gestión**: La gestión de un sistema distribuido puede ser más compleja que la de un sistema centralizado, especialmente en lo que respecta a la sincronización y la coherencia de datos.  
+   - **Latencia**: La comunicación entre nodos puede introducir latencia, lo que puede afectar el rendimiento. Enviar un dato por la red es muchísimo más lento que leerlo de la memoria.
+   - **Complejidad de gestión**: La gestión de un sistema distribuido puede ser más compleja que la de un sistema centralizado, especialmente en lo que respecta a la sincronización y la coherencia de datos. Por ejemplo, si actualizas tu perfil y el cambio tarda en llegar a otro servidor, durante un momento dos usuarios pueden ver datos distintos.  
