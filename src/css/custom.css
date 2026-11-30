@@ -72,3 +72,52 @@
   margin-top: 1rem;
   color: var(--ifm-footer-copyright-color);
 }
+/* Recuadro de los ejercicios prácticos */
+:root {
+  --ejercicio-acento: #7048e8;
+  --ejercicio-fondo: #f6f3ff;
+  --ejercicio-borde: #d9d0fb;
+}
+
+[data-theme='dark'] {
+  --ejercicio-acento: #a58cff;
+  --ejercicio-fondo: #221d36;
+  --ejercicio-borde: #3f3566;
+}
+
+.ejercicio {
+  margin: 1.75rem 0;
+  padding: 0.9rem 1.25rem 0.4rem;
+  background: var(--ejercicio-fondo);
+  border: 1px solid var(--ejercicio-borde);
+  border-left: 6px solid var(--ejercicio-acento);
+  border-radius: var(--ifm-alert-border-radius, 0.4rem);
+}
+
+.ejercicio::before {
+  content: '✏️ Ejercicio práctico';
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ejercicio-acento);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+[data-theme='dark'] .ejercicio::before {
+  color: #1b1530;
+}
+
+.ejercicio > h3,
+.ejercicio > h4 {
+  margin-top: 0;
+  color: var(--ejercicio-acento);
+}
+
+.ejercicio details {
+  margin-bottom: 0.9rem;
+}
