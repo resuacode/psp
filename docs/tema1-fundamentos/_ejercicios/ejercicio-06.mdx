@@ -1,0 +1,105 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que lance **a la vez** tres procesos que tarden 1, 2 y 3 segundos en terminar, y que muestre un mensaje en el momento en que termina cada uno. Como se ejecutan en paralelo, el programa completo debe tardar unos 3 segundos (lo que tarda el más lento) y no 6 (la suma de los tres).
+
+**Comandos:** bash `sleep N` · PowerShell `Start-Sleep -Seconds N` · CMD `ping -n N+1 127.0.0.1 > nul`
+
+> **Nota:** El uso de hilos (`thread`) se verá en detalle en el siguiente tema. Aquí se muestra como ejemplo avanzado para quien quiera explorar cómo lanzar procesos en paralelo desde Kotlin. En la explicación de la solución verás también cómo hacerlo sin hilos, solo con lo visto en este tema.
+
+**Requisitos:**
+- Lanzar los tres procesos sin esperar a que termine ninguno antes de lanzar el siguiente.
+- Mostrar un mensaje cuando termine cada proceso.
+- El programa no debe acabar hasta que hayan terminado los tres.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import kotlin.concurrent.thread
+
+fun main() {
+    val comandos = listOf("1", "2", "3")
+    // Cada hilo lanza un proceso y espera solo a ese proceso
+    val hilos = comandos.map { segundos ->
+        thread {
+            val process = ProcessBuilder("sleep", segundos).start()
+            process.waitFor()
+            println("Proceso sleep $segundos terminado")
+        }
+    }
+    hilos.forEach { it.join() } // El padre espera a que terminen todos los hilos
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+Arrancar PowerShell tarda alrededor de un segundo, así que los tiempos reales serán algo mayores, pero el orden de finalización se mantiene.
+
+```kotlin title="Main.kt"
+import kotlin.concurrent.thread
+
+fun main() {
+    val comandos = listOf("1", "2", "3")
+    val hilos = comandos.map { segundos ->
+        thread {
+            val process = ProcessBuilder("powershell", "-Command", "Start-Sleep -Seconds $segundos").start()
+            process.outputStream.close()
+            process.waitFor()
+            println("Proceso Start-Sleep $segundos terminado")
+        }
+    }
+    hilos.forEach { it.join() }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+```kotlin title="Main.kt"
+import kotlin.concurrent.thread
+
+fun main() {
+    val comandos = listOf("1", "2", "3")
+    val hilos = comandos.map { segundos ->
+        thread {
+            // N + 1 pings tardan unos N segundos
+            val pings = (segundos.toInt() + 1).toString()
+            val process = ProcessBuilder("cmd", "/c", "ping", "-n", pings, "127.0.0.1", ">", "nul").start()
+            process.waitFor()
+            println("Proceso de $segundos s terminado")
+        }
+    }
+    hilos.forEach { it.join() }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+El problema de `waitFor()` es que bloquea al padre: si lanzáramos un proceso, lo esperáramos y luego pasáramos al siguiente, los tres se ejecutarían uno detrás de otro y el programa tardaría 6 segundos.
+
+La solución reparte la espera entre varios hilos. Cada hilo lanza su proceso y se queda bloqueado en el `waitFor()` de **ese** proceso, mientras los otros hilos hacen lo mismo con los suyos. Así, los tres procesos se ejecutan a la vez y cada mensaje aparece justo cuando termina su proceso: primero el de 1 segundo, luego el de 2 y por último el de 3. Al final, `join()` hace que el hilo principal espere a que terminen los tres hilos antes de acabar el programa.
+
+**Alternativa sin hilos.** Lo mismo se puede conseguir con `onExit()`, que vimos al lanzar procesos en segundo plano. Primero se lanzan todos los procesos, y a cada uno se le indica qué hacer cuando termine:
+
+```kotlin
+fun main() {
+    val procesos = listOf("1", "2", "3").map { segundos ->
+        ProcessBuilder("sleep", segundos).start().also { process ->
+            process.onExit().thenAccept { println("Proceso sleep $segundos terminado") }
+        }
+    }
+    // onExit() no bloquea, así que hay que esperar a todos antes de terminar
+    procesos.forEach { it.waitFor() }
+}
+```
+
+Aquí el padre no se bloquea al lanzar cada proceso, y el aviso se ejecuta automáticamente en el momento en que termina cada uno. El `waitFor()` final solo sirve para que el programa no termine antes que sus hijos. Funciona igual en PowerShell y CMD cambiando el comando, como en las pestañas de arriba.
+</details>

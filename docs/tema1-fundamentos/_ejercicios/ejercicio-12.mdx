@@ -1,0 +1,64 @@
+**Enunciado:** Tenemos una función `contarArchivos()` que cuenta cuántos elementos hay en el directorio actual. Para ello, llama a otra función, `runProcess`, que ejecuta `ls` y devuelve su salida, y cuenta las líneas no vacías. Escribe una prueba unitaria de `contarArchivos()` que **no ejecute ningún proceso real**: usa MockK para que `runProcess("ls")` devuelva una salida inventada con tres nombres de fichero, y comprueba que `contarArchivos()` devuelve 3 y que ha llamado a `runProcess` exactamente una vez.
+
+```kotlin title="ProcessRunner.kt"
+// Ejecuta un comando sencillo (sin comillas) y devuelve su salida
+fun runProcess(cmd: String): String {
+    val process = ProcessBuilder(cmd.split(" ")).start()
+    return process.inputStream.bufferedReader().readText()
+}
+
+// Cuenta los elementos del directorio actual a partir de la salida de ls
+fun contarArchivos(): Int =
+    runProcess("ls").lines().count { it.isNotBlank() }
+```
+
+**Requisitos:**
+- Usar MockK para sustituir `runProcess` por una versión simulada.
+- La prueba debe funcionar igual en Linux y en Windows, aunque `ls` no exista en Windows.
+- Deshacer la simulación al terminar la prueba, para que no afecte a otras.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ProcessRunnerTest.kt"
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import io.mockk.verify
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessRunnerTest {
+    @AfterEach
+    fun tearDown() = unmockkAll() // Restaura runProcess después de cada prueba
+
+    @Test
+    fun contarArchivosCuentaLasLineasDeLs() {
+        // Las funciones de nivel superior se compilan como métodos estáticos,
+        // por eso se simulan con mockkStatic
+        mockkStatic(::runProcess)
+        every { runProcess("ls") } returns "a.txt\nb.txt\nc.txt\n"
+
+        val result = contarArchivos()
+
+        assertEquals(3, result)
+        verify(exactly = 1) { runProcess("ls") }
+    }
+}
+```
+
+**Explicación de la solución**
+
+Lo que se quiere probar es la lógica de `contarArchivos()`: que cuente bien las líneas y que no tenga en cuenta la línea vacía del final. Si la prueba ejecutara `ls` de verdad, el resultado dependería de los ficheros que haya en el directorio en ese momento y del sistema operativo, y no podríamos saber qué valor esperar. Con un mock, controlamos exactamente qué "devuelve el proceso", y la prueba se vuelve rápida y repetible.
+
+La prueba sigue tres pasos, que es la estructura habitual de cualquier test:
+
+1. **Preparar.** `mockkStatic(::runProcess)` sustituye la función por una simulada. `every { runProcess("ls") } returns ...` indica qué debe devolver cuando se la llame con `"ls"`. La salida inventada termina en `\n`, como la de un `ls` real, para comprobar que la línea vacía final no se cuenta.
+2. **Ejecutar.** Se llama a `contarArchivos()`, que a su vez llama a la versión simulada de `runProcess`, sin lanzar ningún proceso.
+3. **Comprobar.** `assertEquals` verifica el resultado y `verify(exactly = 1)` verifica que la función se ha llamado una sola vez con ese argumento. Esto último sirve, por ejemplo, para detectar que no se lanza el mismo proceso varias veces sin necesidad.
+
+`unmockkAll()` en el método `@AfterEach` devuelve `runProcess` a su comportamiento real al terminar cada prueba. Si no se hiciera, el mock podría afectar a otras pruebas que se ejecutaran después.
+
+Fíjate en que, gracias al mock, la prueba pasa incluso en Windows, donde `ls` no existe: nunca se llega a lanzar. Lo que no comprueba esta prueba es que `runProcess` funcione con un proceso real. Eso es tarea de las pruebas de integración, como la del ejercicio 13.
+</details>

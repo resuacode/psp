@@ -1,0 +1,75 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa en Kotlin que lance como proceso hijo el comando que lista el contenido del directorio actual y muestre por pantalla, línea a línea, lo que ese comando escribe en su salida estándar. Al ejecutarlo, deberías ver lo mismo que si escribieras el comando en la terminal.
+
+**Comandos:** bash `ls` · PowerShell `Get-ChildItem` · CMD `dir`
+
+**Requisitos:**
+- Usar `ProcessBuilder` para lanzar el proceso.
+- Leer la salida estándar del proceso hijo desde el programa padre y mostrarla con `println`.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // ls es un programa, así que ProcessBuilder puede lanzarlo directamente
+    val process = ProcessBuilder("ls").start()
+    // La salida del hijo es, para el padre, un flujo de entrada
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // Get-ChildItem es un cmdlet: se ejecuta dentro de powershell
+    val process = ProcessBuilder("powershell", "-Command", "Get-ChildItem").start()
+    process.outputStream.close() // Cerramos la entrada para que PowerShell no espere datos
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // dir es un comando interno de CMD: se ejecuta dentro de cmd
+    val process = ProcessBuilder("cmd", "/c", "dir").start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+El programa sigue los dos pasos básicos para trabajar con cualquier proceso hijo:
+
+1. **Lanzar el proceso.** `ProcessBuilder("ls")` prepara el comando y `start()` crea el proceso y devuelve un objeto `Process` con el que controlarlo.
+2. **Leer su salida.** El hijo escribe en su salida estándar, y el padre la recibe a través de `process.inputStream`. Aunque al principio confunda, el nombre tiene sentido desde el punto de vista del padre: lo que el hijo escribe es, para el padre, algo que entra. Se envuelve en un `BufferedReader` para poder leerlo línea a línea.
+
+La lectura termina sola: `lines()` va devolviendo líneas hasta que el hijo cierra su salida, que es lo que ocurre cuando termina. Por eso no ha hecho falta esperar al proceso con `waitFor()`, aunque añadirlo al final no sería un error (lo verás en el ejercicio 4).
+
+En PowerShell y CMD hay que lanzar el intérprete porque `Get-ChildItem` y `dir` no son ficheros ejecutables, sino órdenes que solo entiende su intérprete. Si probaras `ProcessBuilder("dir")`, `start()` lanzaría una `IOException` porque no existe ningún programa con ese nombre.
+</details>

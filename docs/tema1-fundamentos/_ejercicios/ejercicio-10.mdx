@@ -1,0 +1,48 @@
+**Enunciado:** Escribe un programa que simule cinco tareas concurrentes, cada una ejecutada en un hilo. Cada tarea debe registrar en un fichero de log, con `java.util.logging`, un mensaje al empezar y otro al terminar, y tardar entre 1 y 3 segundos al azar. Después, abre el fichero `app.log` y comprueba en qué orden han empezado y terminado las tareas.
+
+> **Nota:** El uso de hilos (`thread`) para simular procesos concurrentes se estudiará en profundidad en el siguiente tema. Este ejercicio se incluye como ejemplo avanzado para quien quiera experimentar.
+
+**Requisitos:**
+- Configurar un `Logger` que escriba en el fichero `app.log`, añadiendo los mensajes a los que ya hubiera.
+- Identificar la tarea en cada mensaje.
+- Usar el nivel `info` para los mensajes de inicio y fin.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="Main.kt"
+import java.util.logging.FileHandler
+import java.util.logging.Logger
+import java.util.logging.SimpleFormatter
+import kotlin.concurrent.thread
+
+fun main() {
+    val logger = Logger.getLogger("MyLogger")
+    val fileHandler = FileHandler("app.log", true) // true: añadir al final del fichero
+    fileHandler.formatter = SimpleFormatter()      // Formato legible, con fecha y hora
+    logger.addHandler(fileHandler)
+
+    repeat(5) { i ->
+        thread {
+            logger.info("Iniciando proceso $i")
+            Thread.sleep((1000..3000).random().toLong()) // Duración aleatoria
+            logger.info("Finalizando proceso $i")
+        }
+    }
+}
+```
+
+**Explicación de la solución**
+
+La configuración del logger tiene tres partes:
+
+- `Logger.getLogger("MyLogger")` obtiene un logger con nombre. Si otra parte del programa pide un logger con el mismo nombre, recibirá el mismo objeto.
+- `FileHandler("app.log", true)` indica que los mensajes se guarden en un fichero. El `true` hace que se añadan al final, de modo que cada ejecución no borra la anterior.
+- `SimpleFormatter` da a cada mensaje un formato legible, con la fecha y la hora en una línea y el nivel y el texto en la siguiente.
+
+Cada tarea incluye su número en los mensajes. Es imprescindible, porque los mensajes de las cinco tareas se mezclan en el fichero y, sin identificarlas, no habría forma de saber qué ha hecho cada una. Fíjate en que todos los "Iniciando" aparecen casi a la vez, mientras que los "Finalizando" siguen un orden distinto en cada ejecución, según la duración aleatoria de cada tarea. Es exactamente lo que hace difícil depurar programas concurrentes, y lo que el log permite reconstruir después gracias a la hora de cada mensaje.
+
+Además de escribirse en el fichero, los mensajes aparecen en la consola. Esto se debe a que, por defecto, el logger también los envía al manejador de consola que tiene configurado la JVM. Si solo quisieras el fichero, podrías desactivarlo con `logger.useParentHandlers = false`.
+
+El programa no necesita `join()` para que se escriban los mensajes de fin: los hilos creados con `thread` no son *daemon*, y la JVM espera a que terminen antes de cerrar el programa. Verás también un fichero `app.log.lck`, que `FileHandler` usa para evitar que dos programas escriban a la vez en el mismo log.
+</details>

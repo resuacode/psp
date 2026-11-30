@@ -1,0 +1,144 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que, usando un proceso distinto para cada paso:
+
+1. Escriba tres líneas de texto en un fichero temporal.
+2. Cuente cuántas líneas tiene el fichero y muestre el número.
+3. Lea el fichero y muestre su contenido.
+
+El programa debe quedar documentado para que otra persona pueda entender qué hace sin ejecutarlo: numera los pasos con comentarios en el código y acompáñalo de un diagrama de flujo que muestre el orden de los pasos y qué proceso se usa en cada uno. Si el número de líneas mostrado es 3, la escritura ha funcionado correctamente.
+
+**Comandos:**
+- bash: `printf` (escribir), `wc -l` (contar) y `cat` (leer)
+- PowerShell: `Set-Content` (escribir), `(Get-Content ...).Count` (contar) y `Get-Content` (leer)
+- CMD: `echo` (escribir), `type ... | find /c /v ""` (contar) y `type` (leer)
+
+**Requisitos:**
+- Documentar el código y el flujo.
+- Incluir un diagrama de flujo.
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="FlujoMultiproceso.kt"
+import java.io.File
+
+fun main() {
+    // 1. Crear archivo temporal
+    val temp = File.createTempFile("flujo", ".txt")
+    // 2. Escribir varias líneas usando un proceso
+    val lines = listOf("primera línea", "segunda línea", "tercera línea")
+    // printf repite el formato "%s\n" para cada argumento: una línea por elemento
+    ProcessBuilder("printf", "%s\\n", *lines.toTypedArray())
+        .redirectOutput(temp)
+        .start()
+        .waitFor()
+    // 3. Contar líneas usando wc -l
+    val wc = ProcessBuilder("wc", "-l", temp.absolutePath).start()
+    val numLines = wc.inputStream.bufferedReader().readText().trim()
+    println("Número de líneas: $numLines")
+    // 4. Leer y mostrar el contenido
+    val cat = ProcessBuilder("cat", temp.absolutePath).start()
+    val contenido = cat.inputStream.bufferedReader().readText().trim()
+    println("Contenido:\n$contenido")
+    temp.delete()
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+Como los tres pasos lanzan PowerShell, agrupamos en una función el arranque del proceso, el cierre de su entrada y la lectura de su salida.
+
+```kotlin title="FlujoMultiproceso.kt"
+import java.io.File
+
+// Ejecuta una orden de PowerShell en un proceso nuevo y devuelve su salida
+fun powershell(orden: String): String {
+    val process = ProcessBuilder("powershell", "-Command", orden).start()
+    process.outputStream.close() // Evita que PowerShell se quede esperando entrada
+    return process.inputStream.bufferedReader().readText().trim()
+}
+
+fun main() {
+    // 1. Crear archivo temporal
+    val temp = File.createTempFile("flujo", ".txt")
+    val ruta = temp.absolutePath
+    // 2. Escribir varias líneas usando un proceso
+    val lines = listOf("primera línea", "segunda línea", "tercera línea")
+    // Set-Content escribe cada elemento de la lista 'a','b','c' en una línea
+    val valores = lines.joinToString(",") { "'$it'" }
+    powershell("Set-Content -LiteralPath '$ruta' -Encoding UTF8 -Value $valores")
+    // 3. Contar líneas: Get-Content devuelve una lista de líneas y .Count su tamaño
+    val numLines = powershell("(Get-Content -LiteralPath '$ruta').Count")
+    println("Número de líneas: $numLines")
+    // 4. Leer y mostrar el contenido
+    val contenido = powershell("Get-Content -LiteralPath '$ruta' -Encoding UTF8")
+    println("Contenido:\n$contenido")
+    temp.delete()
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+`find /c /v ""` cuenta las líneas que no coinciden con la cadena vacía, es decir, todas: es el equivalente habitual de `wc -l` en CMD.
+
+```kotlin title="FlujoMultiproceso.kt"
+import java.io.File
+
+fun main() {
+    // 1. Crear archivo temporal
+    val temp = File.createTempFile("flujo", ".txt")
+    val ruta = temp.absolutePath
+    // 2. Escribir varias líneas usando un proceso
+    val lines = listOf("primera línea", "segunda línea", "tercera línea")
+    // Genera (echo primera línea& echo segunda línea& echo tercera línea):
+    // cada echo escribe una línea y & los encadena en el mismo proceso cmd
+    val ordenEcho = lines.joinToString("& ", "(", ")") { "echo $it" }
+    ProcessBuilder("cmd", "/c", ordenEcho)
+        .redirectOutput(temp)
+        .start()
+        .waitFor()
+    // 3. Contar líneas con type ... | find /c /v ""
+    val find = ProcessBuilder("cmd", "/c", "type", ruta, "|", "find", "/c", "/v", "\"\"").start()
+    val numLines = find.inputStream.bufferedReader().readText().trim()
+    println("Número de líneas: $numLines")
+    // 4. Leer y mostrar el contenido
+    val type = ProcessBuilder("cmd", "/c", "type", ruta).start()
+    val contenido = type.inputStream.bufferedReader().readText().trim()
+    println("Contenido:\n$contenido")
+    temp.delete()
+}
+```
+
+</TabItem>
+</Tabs>
+
+El flujo es el mismo en las tres versiones; solo cambian los comandos de cada paso:
+
+```mermaid
+flowchart TD
+    A[Inicio] --> B[Crear archivo temporal]
+    B --> C[Escribir varias líneas con un proceso: printf / Set-Content / echo]
+    C --> D[Contar líneas con un proceso: wc -l / Get-Content .Count / find /c]
+    D --> E[Leer y mostrar contenido con un proceso: cat / Get-Content / type]
+    E --> F[Fin]
+```
+
+**Explicación de la solución**
+
+El programa encadena tres procesos que no se comunican directamente entre sí: se pasan la información a través del fichero temporal. Por eso, el orden es fundamental, y cada paso espera a que termine el anterior. El primero lo hace con `waitFor()`, y los otros dos, al leer su salida completa con `readText()`, que no termina hasta que el proceso acaba.
+
+La documentación cumple dos funciones distintas:
+
+- **Los comentarios numerados** explican cada paso en el lugar en el que está el código. Sirven a quien lee o modifica el programa.
+- **El diagrama de flujo** muestra el conjunto de un vistazo: qué pasos hay, en qué orden y qué proceso interviene en cada uno. Es más útil que el código cuando lo que se quiere entender es la estructura, y además es el mismo para las tres versiones, lo cual demuestra que describe el diseño y no los detalles de un intérprete.
+
+La "validación" del título es el número de líneas: si el paso 1 hubiera escrito todo en una sola línea, el paso 2 mostraría 1 en lugar de 3. Es justo lo que ocurriría en bash si se usara `echo` con `\n` en lugar de `printf`, porque `echo` no interpreta `\n` por defecto.
+
+En la versión de bash, `wc -l` muestra el número seguido de la ruta del fichero. Si solo quisieras el número, podrías pasarle el fichero por su entrada estándar con `redirectInput(temp)` en lugar de como argumento.
+</details>

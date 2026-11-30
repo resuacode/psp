@@ -5,6 +5,13 @@ title: Depuración y Documentación de Aplicaciones Multiproceso
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
+import Ejercicio10 from './_ejercicios/ejercicio-10.mdx';
+import Ejercicio11 from './_ejercicios/ejercicio-11.mdx';
+import Ejercicio12 from './_ejercicios/ejercicio-12.mdx';
+import Ejercicio13 from './_ejercicios/ejercicio-13.mdx';
+import Ejercicio14 from './_ejercicios/ejercicio-14.mdx';
+import Ejercicio15 from './_ejercicios/ejercicio-15.mdx';
+import Ejercicio16 from './_ejercicios/ejercicio-16.mdx';
 
 # Depuración y Documentación de Aplicaciones Multiproceso
 
@@ -104,6 +111,14 @@ Así, en condiciones normales se puede registrar solo a partir de `info` y, si a
 :::tip Documentación oficial de java.util.logging
 Para obtener más información sobre la biblioteca `java.util.logging` y sus características, puedes visitar la [documentación oficial de Java](https://docs.oracle.com/en/java/javase/21/docs/api/java.logging/java/util/logging/package-summary.html).
 :::
+
+### Ejercicio: registrar la actividad de tareas concurrentes
+
+Este ejercicio aplica el logging a varias tareas que se ejecutan a la vez, la situación en la que más ayuda.
+
+#### Ejercicio 10: Logging y depuración en procesos concurrentes
+
+<Ejercicio10 />
 
 ### Pruebas unitarias en Kotlin
 
@@ -308,6 +323,18 @@ En este ejemplo, la clase `Counter` tiene un método `increment` que incrementa 
 
 Si se quita `@Synchronized`, es muy probable que la prueba falle, y eso es justamente lo que la hace útil. Ahora bien, en concurrencia, que una prueba pase una vez no demuestra que el código sea correcto, porque quizás no se ha producido la situación que provoca el error. Por eso se utilizan tantos hilos e iteraciones: para aumentar la probabilidad de que se produzca.
 
+### Ejercicios: pruebas unitarias
+
+El primer ejercicio prueba una función que lanza un proceso real, y el segundo, cómo evitar lanzarlo usando un mock.
+
+#### Ejercicio 11: Prueba unitaria con JUnit para un proceso
+
+<Ejercicio11 />
+
+#### Ejercicio 12: Prueba unitaria con MockK para simular un proceso
+
+<Ejercicio12 />
+
 ### Pruebas de integración en Kotlin
 
 Las pruebas de integración son esenciales para verificar que los diferentes componentes de una aplicación multiproceso funcionen correctamente juntos. En Kotlin, podemos utilizar JUnit junto con bibliotecas como Testcontainers para facilitar la creación y ejecución de pruebas de integración.    
@@ -373,6 +400,18 @@ A diferencia de las pruebas unitarias, que se centran en componentes individuale
 
 Es importante ejecutar las pruebas de integración en un entorno que refleje lo más fielmente posible el entorno de producción, para identificar problemas que puedan surgir debido a la interacción entre procesos. 
 
+### Ejercicios: pruebas de integración
+
+En estos ejercicios, los procesos se ejecutan de verdad, y lo que se comprueba es que funcionan bien juntos.
+
+#### Ejercicio 13: Prueba de integración de procesos
+
+<Ejercicio13 />
+
+#### Ejercicio 14: Prueba de integración de procesamiento encadenado
+
+<Ejercicio14 />
+
 ### Depuración en tiempo real
 
 Depurar aplicaciones multiproceso en tiempo real puede ser complicado debido a la naturaleza concurrente de los procesos. Por ejemplo, si detenemos un proceso con un punto de interrupción, los demás siguen funcionando: pueden agotar un tiempo de espera o comportarse de una forma que no ocurriría en condiciones normales. Por eso, a veces es preferible observar el sistema sin detenerlo. Algunas estrategias para facilitar la depuración en tiempo real incluyen:
@@ -421,4 +460,26 @@ Para una documentación efectiva, se deben considerar los siguientes aspectos:
 - **Ejemplos de código**: Proporcionar ejemplos de código para ilustrar cómo interactuar con los procesos.
 - **Historial de cambios**: Mantener un registro de cambios para documentar las modificaciones realizadas en la aplicación a lo largo del tiempo.
 - **Referencias externas**: Incluir enlaces a documentación externa relevante, como bibliotecas o frameworks utilizados en la aplicación.
-- **Comentarios en el código**: Asegurarse de que el código esté bien comentado para facilitar la comprensión de su funcionamiento. 
+- **Comentarios en el código**: Asegurarse de que el código esté bien comentado para facilitar la comprensión de su funcionamiento.
+
+### Ejercicios: documentar y repasar el tema
+
+El primer ejercicio practica la documentación de un programa multiproceso, y el segundo es un ejercicio de repaso que combina la gestión de procesos en primer y segundo plano con el logging.
+
+#### Ejercicio 15: Documentar el flujo de un programa multiproceso con validación
+
+<Ejercicio15 />
+
+#### Ejercicio 16: Menú interactivo de gestión de procesos con logging
+
+<Ejercicio16 />
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 4: Cola de trabajos con límite de ejecución](./01-index.mdx#ejercicio-extra-4-cola-de-trabajos-con-límite-de-ejecución)
+- [Ejercicio tipo examen: "Ábaco"](./06-ejercicio-tipo-examen.mdx), que reúne todo lo visto en el tema con el mismo formato y duración que el examen
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
+

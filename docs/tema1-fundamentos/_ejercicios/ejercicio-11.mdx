@@ -1,0 +1,116 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe una función `runCommand` que reciba un comando y sus argumentos, lo ejecute como proceso hijo y devuelva su salida como un `String`, sin espacios ni saltos de línea al principio y al final. Después, escribe una prueba unitaria con JUnit que compruebe que, al ejecutar el comando que escribe `hola`, la función devuelve exactamente `"hola"`.
+
+**Comandos:** bash `echo hola` · PowerShell `Write-Output hola` · CMD `echo hola`
+
+**Requisitos:**
+- Usar JUnit (5 o 6; la forma de escribir los tests es la misma).
+- Poner la función y la prueba en ficheros separados: la función en el código de la aplicación y la prueba en el directorio de tests del proyecto.
+- La función debe recibir un número variable de argumentos (`vararg`).
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="ProcessUtils.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun runCommand(vararg cmd: String): String {
+    val process = ProcessBuilder(*cmd).start() // * pasa el array como argumentos separados
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    return reader.readText().trim() // Lee toda la salida y quita el salto de línea final
+}
+```
+
+```kotlin title="ProcessUtilsTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessUtilsTest {
+    @Test
+    fun testEcho() {
+        val output = runCommand("echo", "hola")
+        assertEquals("hola", output)
+    }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="ProcessUtils.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun runCommand(vararg cmd: String): String {
+    val process = ProcessBuilder(*cmd).start()
+    process.outputStream.close() // Evita que PowerShell se quede esperando entrada
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    return reader.readText().trim()
+}
+```
+
+```kotlin title="ProcessUtilsTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessUtilsTest {
+    @Test
+    fun testEcho() {
+        val output = runCommand("powershell", "-Command", "Write-Output hola")
+        assertEquals("hola", output)
+    }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+`trim()` también elimina el salto de línea de Windows (`\r\n`) que añade `echo`.
+
+```kotlin title="ProcessUtils.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun runCommand(vararg cmd: String): String {
+    val process = ProcessBuilder(*cmd).start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    return reader.readText().trim()
+}
+```
+
+```kotlin title="ProcessUtilsTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessUtilsTest {
+    @Test
+    fun testEcho() {
+        val output = runCommand("cmd", "/c", "echo", "hola")
+        assertEquals("hola", output)
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+Separar la ejecución del proceso en una función es lo que hace posible probarla: el test la llama con unos datos conocidos y comprueba el resultado. Si el código estuviera dentro de `main`, mezclado con `println`, no habría forma de comprobar automáticamente qué devuelve.
+
+Algunos detalles de la función:
+
+- `vararg cmd: String` permite llamarla con cualquier número de argumentos, como `runCommand("echo", "hola")`. Dentro de la función, `cmd` es un array, y el operador `*` lo vuelve a "desplegar" en argumentos separados para `ProcessBuilder`.
+- `readText()` lee toda la salida en un único `String`, hasta que el hijo cierra su salida.
+- `trim()` es necesario porque `echo` termina la línea con un salto de línea. Sin él, la salida sería `"hola\n"` y la comparación fallaría, aunque en pantalla se vea igual.
+
+En el test, la anotación `@Test` marca el método como una prueba, y `assertEquals(esperado, obtenido)` hace que falle si los dos valores no coinciden. El orden de los parámetros importa para entender el mensaje de error: primero va el valor esperado y después el obtenido.
+
+Para ejecutar el test, el fichero de prueba debe estar en `src/test/kotlin` y el proyecto debe tener JUnit configurado, como se explica en el apartado de pruebas unitarias.
+</details>

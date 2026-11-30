@@ -79,6 +79,10 @@ Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo:
 - **`pkill` y `killall`**: la diferencia es cómo comparan el nombre (coincidencia parcial o nombre exacto); ambos envían señales.
 - **`top`**: la tecla `h` muestra la ayuda, no los detalles de un proceso.
 - **Concurrencia**: no implica ejecutar tareas de forma simultánea, sino que progresen durante el mismo periodo de tiempo, algo que se puede conseguir alternándolas.
+- **Ejercicios**: ahora aparecen también dentro de la teoría, justo después del apartado necesario para resolverlos. Los enunciados son más detallados y cada solución incluye una explicación.
+- **Ejercicio 12**: la prueba simulaba con MockK la misma función que después llamaba, de modo que no comprobaba nada. Ahora simula `runProcess` para probar otra función, `contarArchivos()`, sin lanzar ningún proceso.
+- **Ejercicio 16**: los procesos en segundo plano no tenían redirigida la salida, así que uno que escribiera mucho se quedaba bloqueado. Ahora se descarta. Además, en primer plano se muestran también los errores, y en la versión de bash un comando inexistente ya no detiene el programa con una excepción.
+- **Ejercicio 11**: los tests se escriben igual con JUnit 5 que con JUnit 6, la versión que se indica en los apuntes.
 
 ## Tema 2 · Programación multihilo
 

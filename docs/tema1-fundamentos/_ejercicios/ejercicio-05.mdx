@@ -1,0 +1,76 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que lance el comando que muestra los procesos en ejecución y presente su salida por pantalla. Al final, muestra cuántas líneas ha devuelto el comando.
+
+**Comandos:** bash `ps` · PowerShell `Get-Process` · CMD `tasklist`
+
+**Requisitos:**
+- Leer y mostrar la salida del proceso.
+- Contar las líneas leídas y mostrar el total.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val process = ProcessBuilder("ps").start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    val lineas = reader.readLines() // Lee toda la salida y la guarda en una lista
+    lineas.forEach { println(it) }
+    println("El comando ha devuelto ${lineas.size} líneas")
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val process = ProcessBuilder("powershell", "-Command", "Get-Process").start()
+    process.outputStream.close()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    val lineas = reader.readLines()
+    lineas.forEach { println(it) }
+    println("El comando ha devuelto ${lineas.size} líneas")
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val process = ProcessBuilder("cmd", "/c", "tasklist").start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    val lineas = reader.readLines()
+    lineas.forEach { println(it) }
+    println("El comando ha devuelto ${lineas.size} líneas")
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+Hasta ahora la salida se mostraba a medida que llegaba con `lines().forEach`. Aquí necesitamos además contarla, así que se usa `readLines()`, que lee toda la salida hasta que el hijo la cierra y la devuelve como una lista. Con la lista ya podemos recorrerla y consultar su tamaño.
+
+La diferencia práctica es que `readLines()` guarda toda la salida en memoria antes de mostrar nada. Con la lista de procesos no importa, pero con un comando que genera mucha salida o que tarda en producirla, es mejor procesar cada línea según llega.
+
+El total incluye la línea de cabecera de la tabla (y, en `tasklist` y `Get-Process`, alguna línea en blanco), así que no coincide exactamente con el número de procesos. Ten en cuenta también que `ps` sin opciones solo muestra una parte de los procesos (los asociados a la terminal o sesión actual); para ver todos los del sistema se usa `ps -e`, como en el apartado de comandos de Linux.
+
+Este ejercicio muestra que podemos aprovechar desde un programa las mismas herramientas que se usan en la terminal. Si solo necesitáramos la información de los procesos, también podríamos obtenerla sin lanzar ningún comando, con `ProcessHandle.allProcesses()`.
+</details>

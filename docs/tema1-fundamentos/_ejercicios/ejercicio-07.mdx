@@ -1,0 +1,91 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que reproduzca desde Kotlin lo que hace la tubería `echo hola | tr a-z A-Z` de la terminal: lanza un proceso que escriba `hola` y otro que convierta a mayúsculas lo que recibe, y conecta la salida estándar del primero con la entrada estándar del segundo. El programa debe mostrar el resultado final, `HOLA`.
+
+**Comandos:** bash `echo hola` y `tr a-z A-Z` · PowerShell `Write-Output hola` y `$input | ForEach-Object { $_.ToUpper() }` · CMD `echo hola` y `findstr /n "^"` (CMD no tiene un comando para pasar a mayúsculas; `findstr /n` numera las líneas que recibe)
+
+**Requisitos:**
+- Lanzar los dos procesos por separado, sin usar el operador `|` de la terminal.
+- Pasar la salida del primero a la entrada del segundo desde el programa Kotlin.
+- Cerrar la entrada del segundo proceso cuando ya no haya más datos.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val echo = ProcessBuilder("echo", "hola").start()
+    val tr = ProcessBuilder("tr", "a-z", "A-Z").start()
+    // Copia todo lo que sale de echo en la entrada de tr
+    echo.inputStream.transferTo(tr.outputStream)
+    tr.outputStream.close() // Indica a tr que no llegarán más datos
+    val reader = BufferedReader(InputStreamReader(tr.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+En PowerShell, `$input` representa lo que llega por la entrada estándar. Los `$` de PowerShell se escapan con `\$` para que Kotlin no los interprete como plantillas de *string*.
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val echo = ProcessBuilder("powershell", "-Command", "Write-Output hola").start()
+    echo.outputStream.close()
+    val upper = ProcessBuilder("powershell", "-Command", "\$input | ForEach-Object { \$_.ToUpper() }").start()
+    echo.inputStream.transferTo(upper.outputStream)
+    upper.outputStream.close()
+    val reader = BufferedReader(InputStreamReader(upper.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+CMD no tiene ningún comando para convertir a mayúsculas, así que conectamos `echo` con `findstr /n "^"`, que numera cada línea que recibe (la salida será `1:hola`). Lo importante del ejercicio, conectar la salida de un proceso con la entrada de otro, es igual. `findstr` es un programa (no un comando interno), por eso se lanza sin `cmd /c`.
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val echo = ProcessBuilder("cmd", "/c", "echo", "hola").start()
+    val findstr = ProcessBuilder("findstr", "/n", "^").start()
+    echo.inputStream.transferTo(findstr.outputStream)
+    findstr.outputStream.close()
+    val reader = BufferedReader(InputStreamReader(findstr.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+Cada proceso hijo está conectado con el padre mediante pipes, y el padre hace de intermediario entre ellos:
+
+```text
+echo ──(pipe)──> padre ──(pipe)──> tr ──(pipe)──> padre ──> pantalla
+```
+
+1. `echo.inputStream` es el extremo del pipe por el que llega la salida de `echo`.
+2. `tr.outputStream` es el extremo del pipe por el que el padre escribe en la entrada de `tr`.
+3. `transferTo` lee del primero hasta que `echo` cierra su salida, y copia todo en el segundo.
+
+El paso clave es `tr.outputStream.close()`. `tr` va procesando lo que recibe hasta que su entrada se cierra; si el padre no la cerrara, `tr` seguiría esperando más datos, no terminaría nunca y el bucle de lectura del final se quedaría bloqueado. Es el mismo papel que tiene `Ctrl+D` cuando escribes en un comando desde la terminal.
+
+En la terminal, el operador `|` conecta los dos procesos directamente, sin pasar por nuestro programa. Hacerlo desde Kotlin permite, por ejemplo, inspeccionar o modificar los datos entre una etapa y otra. Si solo quieres conectarlos, Java también ofrece `ProcessBuilder.startPipeline(...)`, que crea una tubería de varios procesos de una sola vez.
+</details>

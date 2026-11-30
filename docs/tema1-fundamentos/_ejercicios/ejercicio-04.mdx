@@ -1,0 +1,66 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que lance un comando que tarde 2 segundos en terminar y muestre un mensaje antes de lanzarlo y otro después de que haya terminado. Además, muestra el código de salida con el que ha terminado el proceso hijo. El segundo mensaje no debe aparecer hasta que hayan pasado los 2 segundos.
+
+**Comandos:** bash `sleep 2` · PowerShell `Start-Sleep -Seconds 2` · CMD `ping -n 3 127.0.0.1 > nul` (CMD no tiene un `sleep` que funcione desde Java; este truco espera unos 2 segundos)
+
+**Requisitos:**
+- Usar `waitFor()` para que el padre espere a que el hijo termine.
+- Mostrar el código de salida que devuelve `waitFor()`.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+fun main() {
+    println("Iniciando proceso...")
+    val process = ProcessBuilder("sleep", "2").start()
+    val codigo = process.waitFor() // El padre se detiene aquí hasta que el hijo termina
+    println("Proceso finalizado con código $codigo.")
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="Main.kt"
+fun main() {
+    println("Iniciando proceso...")
+    val process = ProcessBuilder("powershell", "-Command", "Start-Sleep -Seconds 2").start()
+    process.outputStream.close()
+    val codigo = process.waitFor()
+    println("Proceso finalizado con código $codigo.")
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+El comando `timeout /t 2` de CMD necesita una consola interactiva y falla al lanzarlo desde Java, por eso usamos `ping`: hace un ping por segundo, así que `-n 3` tarda unos 2 segundos.
+
+```kotlin title="Main.kt"
+fun main() {
+    println("Iniciando proceso...")
+    val process = ProcessBuilder("cmd", "/c", "ping", "-n", "3", "127.0.0.1", ">", "nul").start()
+    val codigo = process.waitFor()
+    println("Proceso finalizado con código $codigo.")
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+`start()` devuelve el control al padre en cuanto el hijo se ha creado, sin esperar a que termine. Si quitaras el `waitFor()`, verías los dos mensajes seguidos, porque el padre no tiene nada que leer y llegaría al final de inmediato.
+
+`waitFor()` bloquea al padre hasta que el hijo termina y devuelve su **código de salida**. Por convenio, 0 significa que todo ha ido bien, así que en este caso deberías ver `código 0`. Es la forma estándar de que un padre sepa si el hijo ha cumplido su tarea, y por eso conviene comprobarlo siempre que el resultado del hijo importe.
+
+Este es el comportamiento de un proceso **en primer plano**: el padre espera al hijo. Si el hijo pudiera quedarse colgado, sería mejor usar `waitFor(5, TimeUnit.SECONDS)`, que espera como máximo ese tiempo y devuelve `true` o `false` según si el proceso ha terminado.
+
+En la versión de CMD, el `>` y el `nul` se pasan como argumentos a `cmd`, que es quien interpreta la redirección. Sin `cmd /c`, `ping` recibiría `>` como un argumento más y no entendería qué significa.
+</details>

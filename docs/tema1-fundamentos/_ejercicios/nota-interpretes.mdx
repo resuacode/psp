@@ -1,0 +1,7 @@
+:::tip Bash, PowerShell y CMD
+Los enunciados usan comandos de bash (Linux, macOS, WSL o Git Bash), pero cada ejercicio indica también sus equivalentes en PowerShell y CMD, y las soluciones tienen una pestaña para cada intérprete (la pestaña que elijas se mantiene en todos los ejercicios). En Windows ten en cuenta que:
+
+- `ProcessBuilder` no usa ningún intérprete: lanza directamente un ejecutable. Los comandos internos de CMD (`dir`, `echo`, `type`...) y los *cmdlets* de PowerShell (`Get-ChildItem`, `Get-Process`...) no son ejecutables, así que hay que lanzarlos a través de su intérprete: `cmd /c ...` o `powershell -Command ...`.
+- Al lanzar `powershell` desde Java conviene cerrar su entrada estándar (`process.outputStream.close()`); si no, puede quedarse esperando datos y no terminar nunca.
+- Si las tildes o la `ñ` aparecen mal, es por la codificación de la consola de Windows. Se arregla anteponiendo `chcp 65001 > nul &` en CMD o `[Console]::OutputEncoding = [Text.Encoding]::UTF8;` en PowerShell.
+:::

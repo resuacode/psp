@@ -3,6 +3,17 @@ sidebar_position: 4
 title: Programación con Procesos y Sincronización
 ---
 
+import NotaInterpretes from './_ejercicios/nota-interpretes.mdx';
+import Ejercicio01 from './_ejercicios/ejercicio-01.mdx';
+import Ejercicio02 from './_ejercicios/ejercicio-02.mdx';
+import Ejercicio03 from './_ejercicios/ejercicio-03.mdx';
+import Ejercicio04 from './_ejercicios/ejercicio-04.mdx';
+import Ejercicio05 from './_ejercicios/ejercicio-05.mdx';
+import Ejercicio06 from './_ejercicios/ejercicio-06.mdx';
+import Ejercicio07 from './_ejercicios/ejercicio-07.mdx';
+import Ejercicio08 from './_ejercicios/ejercicio-08.mdx';
+import Ejercicio09 from './_ejercicios/ejercicio-09.mdx';
+
 # Programación con Procesos y Sincronización
 En esta sección, veremos cómo crear y gestionar procesos desde una aplicación, así como los métodos de comunicación y sincronización entre ellos.
 
@@ -316,6 +327,32 @@ fun main() {
 }
 ```
 
+### Ejercicios: lanzar procesos y leer su salida
+
+Con `Process` y `ProcessBuilder` ya puedes lanzar procesos, pasarles argumentos, leer sus dos salidas y esperar a que terminen. Estos ejercicios practican cada una de esas operaciones por separado.
+
+<NotaInterpretes />
+
+#### Ejercicio 1: Ejecutar un comando simple
+
+<Ejercicio01 />
+
+#### Ejercicio 2: Ejecutar un proceso con argumentos
+
+<Ejercicio02 />
+
+#### Ejercicio 3: Capturar errores del proceso
+
+<Ejercicio03 />
+
+#### Ejercicio 4: Esperar a que termine un proceso
+
+<Ejercicio04 />
+
+#### Ejercicio 5: Listar procesos activos
+
+<Ejercicio05 />
+
 ### La clase ``Runtime`` para la creación de procesos
 
 A diferencia de la clase ``ProcessBuilder``, la clase ``Runtime`` es más simple y directa, pero ofrece menos control sobre el proceso.
@@ -498,6 +535,18 @@ Si un proceso hijo escribe mucho en su salida y nadie la lee (ni se redirige ni 
 Este error es traicionero porque el programa puede funcionar en las pruebas, con poca salida, y colgarse en un caso real con mucha. Por ejemplo, si el padre llama a `waitFor()` sin leer antes la salida, cada proceso se queda esperando al otro: el padre, a que el hijo termine, y el hijo, a que alguien lea para poder seguir escribiendo.
 :::
 
+### Ejercicios: procesos en primer y segundo plano
+
+Estos ejercicios practican la diferencia entre esperar a un proceso y dejarlo funcionando mientras el padre hace otras cosas.
+
+#### Ejercicio 6: Lanzar varios procesos en paralelo
+
+<Ejercicio06 />
+
+#### Ejercicio 8: Monitorizar el uso de CPU de un proceso
+
+<Ejercicio08 />
+
 ### Ejecución de programas o scripts externos
 
 Para ejecutar programas o scripts externos desde una aplicación Kotlin, podemos utilizar la clase `ProcessBuilder`. Es útil para aprovechar algo que ya está resuelto, como un script de copias de seguridad que ya tiene el equipo o un programa de compresión, sin tener que reescribirlo en Kotlin.
@@ -582,6 +631,22 @@ En este ejemplo, pasamos dos argumentos (`arg1` y `arg2`) al script externo. Est
 
 Combinando estos conceptos, podemos crear aplicaciones Kotlin que interactúen con otros programas o scripts, lo que nos permite ampliar las capacidades de nuestras aplicaciones y automatizar tareas de manera eficiente.  
 
+### Ejercicio: lanzar un programa Kotlin como proceso hijo
+
+Un programa Kotlin también se puede lanzar como proceso hijo, igual que un script, a través de la JVM.
+
+#### Ejercicio 9: Crear un proceso hijo que ejecute otro programa Kotlin
+
+<Ejercicio09 />
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 1: Inventario rápido del equipo](./01-index.mdx#ejercicio-extra-1-inventario-rápido-del-equipo)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
+
 ## Comunicación entre procesos
 
 Como cada proceso tiene su propia memoria, un proceso no puede leer sin más una variable de otro. Ese aislamiento los protege, pero también significa que, si tienen que colaborar, necesitan un mecanismo proporcionado por el sistema operativo: lo que se conoce como comunicación entre procesos (IPC).
@@ -642,6 +707,23 @@ fun main() {
     println("Proceso terminado con código de salida: $exitCode")
 }
 ```
+
+### Ejercicio: conectar procesos con pipes
+
+En este ejercicio, el programa hace de intermediario entre dos procesos, como hace el operador `|` en la terminal.
+
+#### Ejercicio 7: Comunicación entre procesos
+
+<Ejercicio07 />
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 2: Tubería configurable](./01-index.mdx#ejercicio-extra-2-tubería-configurable)
+- [Ejercicio extra 3: Contador de palabras repartido](./01-index.mdx#ejercicio-extra-3-contador-de-palabras-repartido)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ### Sockets
 

@@ -1,0 +1,111 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe una prueba de integración que compruebe que dos procesos pueden intercambiar información a través de un fichero. La prueba debe:
+
+1. Crear un fichero temporal.
+2. Lanzar un proceso que escriba `hola mundo` y redirigir su salida a ese fichero.
+3. Lanzar otro proceso que lea el fichero y devuelva su contenido.
+4. Comprobar que el contenido leído es `hola mundo`.
+5. Borrar el fichero temporal.
+
+**Comandos:** bash `echo` y `cat` · PowerShell `Write-Output` y `Get-Content` · CMD `echo` y `type`
+
+**Requisitos:**
+- Usar `File.createTempFile` para el fichero temporal y `redirectOutput` para escribir en él.
+- Esperar a que termine el primer proceso antes de lanzar el segundo.
+- No usar mocks: los procesos deben ejecutarse de verdad.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="IntegrationTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.io.File
+
+class IntegrationTest {
+    @Test
+    fun testProcessIntegration() {
+        val temp = File.createTempFile("test", ".txt")
+        // El primer proceso escribe en el fichero; esperamos a que termine
+        ProcessBuilder("echo", "hola mundo").redirectOutput(temp).start().waitFor()
+        // El segundo proceso lee el fichero
+        val process = ProcessBuilder("cat", temp.absolutePath).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        assertEquals("hola mundo", output)
+        temp.delete()
+    }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+La ruta va entre comillas simples dentro de la orden de PowerShell por si contiene espacios (por ejemplo, si el nombre de usuario los tiene).
+
+```kotlin title="IntegrationTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.io.File
+
+class IntegrationTest {
+    @Test
+    fun testProcessIntegration() {
+        val temp = File.createTempFile("test", ".txt")
+        val escritor = ProcessBuilder("powershell", "-Command", "Write-Output 'hola mundo'")
+            .redirectOutput(temp)
+            .start()
+        escritor.outputStream.close()
+        escritor.waitFor()
+        val lector = ProcessBuilder("powershell", "-Command", "Get-Content -LiteralPath '${temp.absolutePath}'").start()
+        lector.outputStream.close()
+        val output = lector.inputStream.bufferedReader().readText().trim()
+        assertEquals("hola mundo", output)
+        temp.delete()
+    }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+En CMD pasamos `hola` y `mundo` como argumentos separados: si se pasa `"hola mundo"` como uno solo, Java lo entrecomilla y `echo` escribiría también las comillas.
+
+```kotlin title="IntegrationTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.io.File
+
+class IntegrationTest {
+    @Test
+    fun testProcessIntegration() {
+        val temp = File.createTempFile("test", ".txt")
+        ProcessBuilder("cmd", "/c", "echo", "hola", "mundo").redirectOutput(temp).start().waitFor()
+        val process = ProcessBuilder("cmd", "/c", "type", temp.absolutePath).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        assertEquals("hola mundo", output)
+        temp.delete()
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+A diferencia del ejercicio 12, aquí no se simula nada: los procesos se ejecutan de verdad y se comunican mediante un fichero. Eso es lo que la convierte en una prueba de **integración**, porque comprueba que las piezas funcionan juntas: que un proceso escribe donde el otro lee y en el formato que espera.
+
+Algunas decisiones importantes:
+
+- **`File.createTempFile`** crea un fichero con un nombre único en la carpeta temporal del sistema. Así, la prueba no depende de rutas fijas que podrían no existir en otro equipo, y dos ejecuciones a la vez no se pisan.
+- **`redirectOutput(temp)`** hace que el sistema operativo escriba la salida del primer proceso directamente en el fichero, sin pasar por el programa.
+- **`waitFor()` antes de leer** es imprescindible. Sin él, el segundo proceso podría leer el fichero cuando el primero aún no ha escrito nada, y la prueba fallaría solo algunas veces, lo que es lo peor que puede pasar con un test.
+- **`trim()`** elimina el salto de línea final que añade `echo`.
+
+Una mejora habitual sería borrar el fichero en un bloque `finally`, ya que, tal como está, si `assertEquals` falla, se lanza una excepción y `temp.delete()` no llega a ejecutarse. El fichero quedaría en la carpeta temporal, aunque eso no afecta al resultado de la prueba.
+</details>

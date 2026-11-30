@@ -1,0 +1,70 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Modifica el ejercicio anterior para que el comando muestre un listado detallado del directorio (permisos, propietario, tamaño, fecha...). Para ello, el programa debe pasar al comando el argumento correspondiente.
+
+**Comandos:** bash `ls -l` · PowerShell `Get-ChildItem | Format-List` · CMD `dir /q` (incluye el propietario de cada archivo)
+
+**Requisitos:**
+- Pasar el comando y sus argumentos a `ProcessBuilder` como **cadenas separadas**, no como un único texto.
+- Mostrar la salida igual que en el ejercicio 1.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // Cada argumento va en su propia cadena: el programa y luego sus opciones
+    val process = ProcessBuilder("ls", "-l").start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // Todo lo que va tras -Command es la orden que interpreta PowerShell
+    val process = ProcessBuilder("powershell", "-Command", "Get-ChildItem | Format-List").start()
+    process.outputStream.close()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val process = ProcessBuilder("cmd", "/c", "dir", "/q").start()
+    val reader = BufferedReader(InputStreamReader(process.inputStream))
+    reader.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+La única diferencia con el ejercicio 1 es la forma de crear el `ProcessBuilder`: el primer elemento es el programa y los siguientes, sus argumentos. Es importante pasarlos por separado. `ProcessBuilder` no usa una terminal para interpretar el texto, sino que lanza directamente el programa indicado, así que `ProcessBuilder("ls -l")` buscaría un programa llamado literalmente `ls -l`, que no existe, y fallaría.
+
+Pasarlos por separado tiene además una ventaja: si un argumento contiene espacios (por ejemplo, una ruta como `Mis documentos`), llega al programa como un único argumento, sin necesidad de comillas.
+
+La versión de PowerShell parece una excepción, porque la orden completa va en una sola cadena. En realidad, sigue la misma regla: el programa es `powershell`, sus argumentos son `-Command` y la orden, y es PowerShell quien interpreta después ese texto, incluida la tubería `|`.
+</details>

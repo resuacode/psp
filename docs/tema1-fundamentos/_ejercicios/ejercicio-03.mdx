@@ -1,0 +1,90 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que ejecute un comando que no existe y muestre, por separado, lo que el proceso ha escrito en su salida estándar y en su salida de error. Al ejecutarlo, la salida estándar debería estar vacía y el mensaje de error del intérprete debería aparecer en el apartado de errores.
+
+**Comandos:** lanza el comando inexistente a través del intérprete: bash `bash -c comando_inexistente` · PowerShell `powershell -Command comando_inexistente` · CMD `cmd /c comando_inexistente`
+
+**Requisitos:**
+- Mantener separadas las dos salidas con `redirectErrorStream(false)` (es el valor por defecto, pero indícalo para dejarlo claro).
+- Leer `inputStream` y `errorStream` y mostrar cada uno con un título.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val pb = ProcessBuilder("bash", "-c", "comando_inexistente")
+    pb.redirectErrorStream(false) // Salida y errores por flujos separados
+    val process = pb.start()
+    val stdOut = BufferedReader(InputStreamReader(process.inputStream))
+    val stdErr = BufferedReader(InputStreamReader(process.errorStream))
+    println("Salida estándar:")
+    stdOut.lines().forEach { println(it) }
+    println("Salida de error:")
+    stdErr.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val pb = ProcessBuilder("powershell", "-Command", "comando_inexistente")
+    pb.redirectErrorStream(false)
+    val process = pb.start()
+    process.outputStream.close()
+    val stdOut = BufferedReader(InputStreamReader(process.inputStream))
+    val stdErr = BufferedReader(InputStreamReader(process.errorStream))
+    println("Salida estándar:")
+    stdOut.lines().forEach { println(it) }
+    println("Salida de error:")
+    stdErr.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val pb = ProcessBuilder("cmd", "/c", "comando_inexistente")
+    pb.redirectErrorStream(false)
+    val process = pb.start()
+    val stdOut = BufferedReader(InputStreamReader(process.inputStream))
+    val stdErr = BufferedReader(InputStreamReader(process.errorStream))
+    println("Salida estándar:")
+    stdOut.lines().forEach { println(it) }
+    println("Salida de error:")
+    stdErr.lines().forEach { println(it) }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+Todo proceso tiene dos salidas: la **estándar**, para los resultados, y la **de error**, para los mensajes de error. Separarlas permite, por ejemplo, guardar los resultados en un fichero y mostrar solo los errores al usuario. Desde el padre, cada una se lee con su propio flujo: `inputStream` y `errorStream`.
+
+¿Por qué se lanza el comando a través del intérprete? Si se pasara directamente a `ProcessBuilder("comando_inexistente")`, el proceso ni siquiera llegaría a crearse: `start()` lanzaría una `IOException` y no habría ninguna salida de error que leer. En cambio, el intérprete sí arranca, intenta ejecutar el comando, no lo encuentra y escribe el mensaje en su salida de error, que es lo que queremos observar.
+
+En la salida verás que el primer apartado queda vacío y que el mensaje aparece en el segundo, por ejemplo `bash: line 1: comando_inexistente: command not found`.
+
+:::note Leer dos flujos uno detrás de otro
+Aquí se lee primero toda la salida estándar y después la de error. Funciona porque el mensaje es corto, pero, si un proceso escribiera muchos errores, podría llenar el búfer de su salida de error mientras el padre aún está leyendo la estándar, y ambos se quedarían esperando. Si no necesitas tenerlas separadas, `redirectErrorStream(true)` las une en un solo flujo y evita el problema. Si las necesitas separadas, puedes redirigir una de ellas a un fichero.
+:::
+</details>

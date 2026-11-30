@@ -1,0 +1,108 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe una función `processStrings` que reciba una lista de cadenas y devuelva otra lista con cada cadena transformada por una cadena de dos procesos: el primero la convierte a mayúsculas y el segundo invierte el orden de sus caracteres. Por ejemplo, `"hola"` debe dar `"ALOH"`. Después, escribe una prueba de integración que compruebe el resultado para varias entradas.
+
+**Comandos:**
+- bash: `tr a-z A-Z` y `rev`
+- PowerShell: `$input | ForEach-Object { $_.ToUpper() }` y `$input | ForEach-Object { $c = $_.ToCharArray(); [array]::Reverse($c); -join $c }`
+- CMD: no tiene comandos para pasar a mayúsculas ni invertir texto (ver la solución)
+
+**Requisitos:**
+- Para cada cadena, lanzar los dos procesos y conectar la salida del primero con la entrada del segundo.
+- Escribir cada cadena en la entrada del primer proceso y cerrarla.
+- Probar al menos con `"hola"` y `"kotlin"`.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="ProcessChain.kt"
+fun processStrings(inputs: List<String>): List<String> {
+    return inputs.map { input ->
+        val tr = ProcessBuilder("tr", "a-z", "A-Z").start()
+        // use escribe la cadena y cierra la entrada de tr al terminar
+        tr.outputStream.bufferedWriter().use { it.write(input) }
+        val rev = ProcessBuilder("rev").start()
+        // La salida de tr pasa a la entrada de rev
+        tr.inputStream.transferTo(rev.outputStream)
+        rev.outputStream.close()
+        rev.inputStream.bufferedReader().readText().trim()
+    }
+}
+```
+
+```kotlin title="ProcessChainTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessChainTest {
+    @Test
+    fun testProcessStrings() {
+        val result = processStrings(listOf("hola", "kotlin"))
+        assertEquals(listOf("ALOH", "NILTOK"), result)
+    }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+Cada proceso es un PowerShell que lee su entrada estándar con `$input`. Como arrancar PowerShell tarda alrededor de un segundo, la prueba tardará unos segundos en completarse.
+
+```kotlin title="ProcessChain.kt"
+fun processStrings(inputs: List<String>): List<String> {
+    return inputs.map { input ->
+        val upper = ProcessBuilder("powershell", "-Command",
+            "\$input | ForEach-Object { \$_.ToUpper() }").start()
+        upper.outputStream.bufferedWriter().use { it.write(input) }
+        val rev = ProcessBuilder("powershell", "-Command",
+            "\$input | ForEach-Object { \$c = \$_.ToCharArray(); [array]::Reverse(\$c); -join \$c }").start()
+        upper.inputStream.transferTo(rev.outputStream)
+        rev.outputStream.close()
+        rev.inputStream.bufferedReader().readText().trim()
+    }
+}
+```
+
+```kotlin title="ProcessChainTest.kt"
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ProcessChainTest {
+    @Test
+    fun testProcessStrings() {
+        val result = processStrings(listOf("hola", "kotlin"))
+        assertEquals(listOf("ALOH", "NILTOK"), result)
+    }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+CMD no dispone de comandos para convertir a mayúsculas ni para invertir texto, así que este ejercicio no tiene una versión solo con CMD. Desde Windows puedes resolverlo con la versión de PowerShell o ejecutar la versión de bash en WSL.
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+Para cada cadena se monta una pequeña tubería de dos procesos, con el programa haciendo de extremo inicial y final:
+
+```text
+programa ──"hola"──> tr ──"HOLA"──> rev ──"ALOH"──> programa
+```
+
+El orden de los pasos importa, porque cada proceso necesita saber cuándo se acaban sus datos:
+
+1. Se escribe la cadena en la entrada de `tr` y se **cierra**. `use` se encarga de cerrar el *writer* al terminar el bloque, y con él la entrada del proceso. Sin ese cierre, `tr` seguiría esperando más texto y nunca terminaría.
+2. `transferTo` copia la salida de `tr` en la entrada de `rev`. Termina cuando `tr` cierra su salida, es decir, cuando ha procesado todo.
+3. Se cierra la entrada de `rev`, por el mismo motivo que en el paso 1, y se lee su resultado.
+
+`map` aplica estos pasos a cada cadena de la lista y devuelve la lista de resultados en el mismo orden. Hay que tener en cuenta que se lanzan dos procesos por cada cadena: es útil para practicar, pero con muchas cadenas sería más eficiente enviarlas todas, una por línea, a un único par de procesos.
+
+La prueba es de integración porque comprueba que los dos procesos encajan entre sí y con el programa. Usar varias entradas ayuda a detectar errores que con una sola pasarían desapercibidos, como que se mezclen los resultados de una cadena con los de la siguiente.
+</details>

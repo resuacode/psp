@@ -1,0 +1,52 @@
+**Enunciado:** Escribe dos programas Kotlin: un programa **hijo** que muestre un saludo por su salida estándar y un programa **lanzador** que ejecute el hijo como proceso, muestre cada línea que escriba precedida de `[hijo]` y, al final, el código de salida con el que ha terminado. Así se ve claramente qué líneas escribe cada programa.
+
+**Requisitos:**
+- Compilar previamente el programa hijo como un `.jar` ejecutable.
+- Lanzar el hijo con `java -jar` desde el lanzador.
+- Mostrar también los posibles errores del hijo (por ejemplo, si no se encuentra el `.jar`).
+- Mostrar el código de salida del hijo.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="Hijo.kt"
+fun main() {
+    println("¡Hola desde el proceso hijo!")
+}
+```
+
+Compilamos el hijo como un `.jar` que incluya el runtime de Kotlin (también se puede generar desde IntelliJ o con Gradle):
+
+```bash
+kotlinc Hijo.kt -include-runtime -d hijo.jar
+```
+
+```kotlin title="Lanzador.kt"
+fun main() {
+    // El proceso hijo es una nueva JVM que ejecuta hijo.jar
+    val process = ProcessBuilder("java", "-jar", "hijo.jar")
+        .redirectErrorStream(true) // Los errores llegan mezclados con la salida normal
+        .start()
+
+    process.inputStream.bufferedReader().lines().forEach { println("[hijo] $it") }
+    println("El hijo terminó con código ${process.waitFor()}")
+}
+```
+
+Tanto el comando de compilación como el lanzador funcionan igual en bash, PowerShell y CMD, porque `kotlinc` y `java` son programas y no comandos internos del intérprete.
+
+**Explicación de la solución**
+
+Un programa Kotlin no es un ejecutable como `ls`: se ejecuta dentro de una JVM. Por eso, el proceso hijo que se lanza es `java`, y se le indica con `-jar hijo.jar` qué programa debe ejecutar. Cada ejecución crea una JVM nueva, con su propia memoria, completamente independiente de la del lanzador. Al compilar, `-include-runtime` mete en el `.jar` la librería estándar de Kotlin, sin la cual el hijo no podría ejecutarse con `java` a secas.
+
+Con `redirectErrorStream(true)`, los errores del hijo llegan por el mismo flujo que su salida normal. Así, si el `.jar` no está en el directorio de trabajo, verás el mensaje de error de Java precedido de `[hijo]` y un código de salida distinto de 0, en lugar de una salida vacía sin explicación. Es la primera comprobación que conviene hacer si "no pasa nada": el `.jar` se busca en el directorio de trabajo del lanzador, que en IntelliJ suele ser la raíz del proyecto.
+
+La salida esperada es:
+
+```text
+[hijo] ¡Hola desde el proceso hijo!
+El hijo terminó con código 0
+```
+
+Este esquema es la base del [ejercicio tipo examen](../06-ejercicio-tipo-examen.mdx), con una diferencia: allí no hay dos programas, sino uno solo que se lanza a sí mismo en otro modo.
+</details>

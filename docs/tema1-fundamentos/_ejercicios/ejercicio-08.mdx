@@ -1,0 +1,111 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Escribe un programa que lance en segundo plano un proceso que consuma CPU sin parar y, durante 3 segundos, consulte una vez por segundo cuánta CPU está usando ese proceso, lanzando para ello el comando de monitorización correspondiente con el PID del proceso. Al terminar, el programa debe finalizar el proceso que lanzó, para no dejarlo consumiendo CPU.
+
+**Comandos:**
+- bash: `yes` (con su salida descartada) y `ps -p <pid> -o %cpu`
+- PowerShell: `while ($true) {}` y `Get-Process -Id <pid> | Select-Object Id, CPU`
+- CMD: `for /l %i in (0,0,1) do @rem` (bucle infinito) y `tasklist /v /fo list /fi "PID eq <pid>"`
+
+**Requisitos:**
+- Obtener el PID del proceso lanzado con `pid()`.
+- Descartar la salida del proceso que consume CPU, ya que no nos interesa.
+- Mostrar tres mediciones, una por segundo.
+- Finalizar el proceso al terminar.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // yes escribe "y" sin parar: descartamos su salida para que no se bloquee
+    val process = ProcessBuilder("yes").redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+    val pid = process.pid()
+    repeat(3) {
+        Thread.sleep(1000)
+        // Un proceso nuevo de ps en cada medición, filtrado por el PID
+        val ps = ProcessBuilder("ps", "-p", "$pid", "-o", "%cpu").start()
+        val reader = BufferedReader(InputStreamReader(ps.inputStream))
+        reader.lines().forEach { println(it) }
+    }
+    process.destroy() // No dejamos el proceso consumiendo CPU
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+La columna `CPU` de `Get-Process` es el tiempo total de CPU consumido (en segundos), no un porcentaje: si crece aproximadamente un segundo por cada segundo, el proceso está ocupando un núcleo completo.
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // Bucle infinito que mantiene ocupada la CPU
+    val process = ProcessBuilder("powershell", "-Command", "while (\$true) {}")
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        .start()
+    process.outputStream.close()
+    val pid = process.pid()
+    repeat(3) {
+        Thread.sleep(1000)
+        val ps = ProcessBuilder("powershell", "-Command", "Get-Process -Id $pid | Select-Object Id, CPU").start()
+        ps.outputStream.close()
+        val reader = BufferedReader(InputStreamReader(ps.inputStream))
+        reader.lines().forEach { println(it) }
+    }
+    process.destroy()
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+`tasklist` tampoco muestra un porcentaje, sino el campo `Tiempo de CPU` acumulado (h:mm:ss), que irá aumentando mientras el bucle se ejecuta.
+
+```kotlin title="Main.kt"
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    // for /l con incremento 0 es un bucle infinito que mantiene ocupada la CPU
+    val process = ProcessBuilder("cmd", "/c", "for", "/l", "%i", "in", "(0,0,1)", "do", "@rem")
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        .start()
+    val pid = process.pid()
+    repeat(3) {
+        Thread.sleep(1000)
+        val tasklist = ProcessBuilder("cmd", "/c", "tasklist", "/v", "/fo", "list", "/fi", "PID eq $pid").start()
+        val reader = BufferedReader(InputStreamReader(tasklist.inputStream))
+        reader.lines().forEach { println(it) }
+    }
+    process.destroy()
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+El programa maneja dos tipos de procesos:
+
+- **El proceso monitorizado** se lanza una sola vez y se queda en segundo plano: el padre no llama a su `waitFor()`, porque nunca terminaría por sí solo. Su salida se descarta con `Redirect.DISCARD`. Esto es imprescindible en el caso de `yes`, que escribe sin parar: si nadie leyera su salida, el búfer se llenaría y el proceso se quedaría bloqueado esperando, sin consumir CPU, y la medición no tendría sentido.
+- **El proceso de monitorización** (`ps`, `Get-Process` o `tasklist`) se lanza en cada vuelta del bucle con el PID del primero, se lee su salida y termina solo.
+
+`pid()` devuelve el identificador que el sistema operativo ha asignado al hijo. Es el mismo número que verías en `htop` o en el Administrador de tareas, y por eso se lo podemos pasar a otro comando.
+
+En bash, deberías ver valores de `%CPU` cercanos a 100, lo que indica que el proceso ocupa un núcleo completo. Por último, `destroy()` pide al proceso que termine. Sin él, el programa acabaría, pero el hijo seguiría consumiendo CPU, porque los procesos hijo no terminan automáticamente al terminar el padre.
+
+:::note El PID en PowerShell y CMD
+En estas versiones, el PID es el del intérprete que ejecuta el bucle, y es ese proceso el que consume la CPU, así que la medición es correcta. En casos en los que el intérprete lanza otro programa, el que trabaja es un proceso hijo del intérprete, con otro PID; se puede localizar con `process.descendants()`.
+:::
+</details>

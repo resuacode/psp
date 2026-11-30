@@ -1,0 +1,313 @@
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+**Enunciado:** Implementa un programa en Kotlin que muestre un menú por consola para gestionar procesos, con estas opciones:
+
+1. **Ejecutar un comando en primer plano:** el menú espera a que termine y muestra su salida y sus errores.
+2. **Ejecutar un comando en segundo plano:** el menú vuelve a estar disponible de inmediato y muestra el PID del proceso lanzado. La salida de estos procesos no se muestra.
+3. **Listar los procesos lanzados en segundo plano**, indicando su PID y si siguen en ejecución.
+4. **Finalizar un proceso en segundo plano** a partir de su PID.
+5. **Salir**, finalizando antes todos los procesos que sigan en segundo plano.
+
+El programa debe registrar todas las acciones en el fichero `procesos.log` usando `java.util.logging`, y no debe terminar con una excepción si el usuario escribe un comando que no existe.
+
+**Comandos para probar:** bash `ls -l`, `sleep 30` · PowerShell `Get-ChildItem`, `Start-Sleep 30` · CMD `dir`, `ping -n 30 127.0.0.1`
+
+**Requisitos:**
+- Menú interactivo por consola que se repite hasta elegir "Salir".
+- Gestión de procesos en primer y segundo plano.
+- Guardar los procesos en segundo plano en un mapa, con el PID como clave.
+- Logging de todas las acciones.
+- Validar las opciones y el PID introducido.
+
+<details>
+<summary>Solución</summary>
+
+<Tabs groupId="shell">
+<TabItem value="bash" label="bash" default>
+
+```kotlin title="MenuProcesos.kt"
+import java.io.IOException
+import java.util.*
+import java.util.logging.FileHandler
+import java.util.logging.Logger
+import java.util.logging.SimpleFormatter
+
+fun main() {
+    val logger = Logger.getLogger("MenuProcesos")
+    val fileHandler = FileHandler("procesos.log", true)
+    fileHandler.formatter = SimpleFormatter()
+    logger.addHandler(fileHandler)
+    val bgProcesses = mutableMapOf<Int, Process>()
+    val scanner = Scanner(System.`in`)
+    var running = true
+    while (running) {
+        println("\nMenú de procesos:")
+        println("1. Ejecutar comando en primer plano")
+        println("2. Ejecutar comando en segundo plano")
+        println("3. Listar procesos en segundo plano")
+        println("4. Finalizar proceso en segundo plano")
+        println("5. Salir")
+        print("Opción: ")
+        when (scanner.nextLine().trim()) {
+            "1" -> {
+                print("Comando: ")
+                val cmd = scanner.nextLine().split(" ")
+                try {
+                    // Los errores se mezclan con la salida para mostrarlos también
+                    val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                    logger.info("Ejecutando en primer plano: ${cmd.joinToString(" ")}")
+                    process.inputStream.bufferedReader().lines().forEach { println(it) }
+                    println("Terminado con código ${process.waitFor()}")
+                } catch (e: IOException) {
+                    // El programa no existe: start() lanza IOException
+                    logger.warning("No se pudo ejecutar: ${cmd.joinToString(" ")}")
+                    println("No se pudo ejecutar el comando: ${e.message}")
+                }
+            }
+            "2" -> {
+                print("Comando: ")
+                val cmd = scanner.nextLine().split(" ")
+                try {
+                    // Nadie va a leer su salida: se descarta para que no se bloquee
+                    val process = ProcessBuilder(cmd)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start()
+                    val pid = process.pid().toInt()
+                    bgProcesses[pid] = process
+                    logger.info("Ejecutando en segundo plano (PID $pid): ${cmd.joinToString(" ")}")
+                    println("Lanzado en segundo plano con PID $pid")
+                } catch (e: IOException) {
+                    logger.warning("No se pudo ejecutar: ${cmd.joinToString(" ")}")
+                    println("No se pudo ejecutar el comando: ${e.message}")
+                }
+            }
+            "3" -> {
+                println("Procesos en segundo plano:")
+                bgProcesses.forEach { (pid, proc) ->
+                    println("PID $pid - Vivo: ${proc.isAlive}")
+                }
+            }
+            "4" -> {
+                print("PID a finalizar: ")
+                val pid = scanner.nextLine().toIntOrNull()
+                if (pid != null && bgProcesses.containsKey(pid)) {
+                    bgProcesses[pid]?.destroy()
+                    logger.info("Finalizado proceso en segundo plano PID $pid")
+                    println("Proceso $pid finalizado")
+                    bgProcesses.remove(pid)
+                } else {
+                    println("PID no válido")
+                }
+            }
+            "5" -> {
+                running = false
+                logger.info("Menú finalizado por el usuario")
+            }
+            else -> println("Opción no válida")
+        }
+    }
+    // Finalizar procesos en segundo plano al salir
+    bgProcesses.values.forEach { it.destroy() }
+}
+```
+
+</TabItem>
+<TabItem value="powershell" label="PowerShell">
+
+Cada comando se ejecuta dentro de un proceso `powershell`, así que el PID que se guarda es el de ese PowerShell. Si la orden lanza a su vez otro programa (por ejemplo, `ping`), este será un proceso hijo, por eso al finalizar se destruyen también sus descendientes (`descendants()`).
+
+```kotlin title="MenuProcesos.kt"
+import java.util.*
+import java.util.logging.FileHandler
+import java.util.logging.Logger
+import java.util.logging.SimpleFormatter
+
+// Finaliza el proceso y todos los procesos que haya lanzado
+fun finalizar(process: Process) {
+    process.descendants().forEach { it.destroy() }
+    process.destroy()
+}
+
+fun main() {
+    val logger = Logger.getLogger("MenuProcesos")
+    val fileHandler = FileHandler("procesos.log", true)
+    fileHandler.formatter = SimpleFormatter()
+    logger.addHandler(fileHandler)
+    val bgProcesses = mutableMapOf<Int, Process>()
+    val scanner = Scanner(System.`in`)
+    var running = true
+    while (running) {
+        println("\nMenú de procesos:")
+        println("1. Ejecutar comando en primer plano")
+        println("2. Ejecutar comando en segundo plano")
+        println("3. Listar procesos en segundo plano")
+        println("4. Finalizar proceso en segundo plano")
+        println("5. Salir")
+        print("Opción: ")
+        when (scanner.nextLine().trim()) {
+            "1" -> {
+                print("Comando: ")
+                // PowerShell recibe la línea completa y la interpreta él mismo
+                val cmd = scanner.nextLine()
+                val process = ProcessBuilder("powershell", "-Command", cmd)
+                    .redirectErrorStream(true)
+                    .start()
+                process.outputStream.close()
+                logger.info("Ejecutando en primer plano: $cmd")
+                process.inputStream.bufferedReader().lines().forEach { println(it) }
+                println("Terminado con código ${process.waitFor()}")
+            }
+            "2" -> {
+                print("Comando: ")
+                val cmd = scanner.nextLine()
+                val process = ProcessBuilder("powershell", "-Command", cmd)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                process.outputStream.close()
+                val pid = process.pid().toInt()
+                bgProcesses[pid] = process
+                logger.info("Ejecutando en segundo plano (PID $pid): $cmd")
+                println("Lanzado en segundo plano con PID $pid")
+            }
+            "3" -> {
+                println("Procesos en segundo plano:")
+                bgProcesses.forEach { (pid, proc) ->
+                    println("PID $pid - Vivo: ${proc.isAlive}")
+                }
+            }
+            "4" -> {
+                print("PID a finalizar: ")
+                val pid = scanner.nextLine().toIntOrNull()
+                if (pid != null && bgProcesses.containsKey(pid)) {
+                    bgProcesses[pid]?.let { finalizar(it) }
+                    logger.info("Finalizado proceso en segundo plano PID $pid")
+                    println("Proceso $pid finalizado")
+                    bgProcesses.remove(pid)
+                } else {
+                    println("PID no válido")
+                }
+            }
+            "5" -> {
+                running = false
+                logger.info("Menú finalizado por el usuario")
+            }
+            else -> println("Opción no válida")
+        }
+    }
+    // Finalizar procesos en segundo plano al salir
+    bgProcesses.values.forEach { finalizar(it) }
+}
+```
+
+</TabItem>
+<TabItem value="cmd" label="CMD">
+
+Cada comando se ejecuta dentro de un proceso `cmd`, así que el PID que se guarda es el de ese CMD. Si el comando es un programa (por ejemplo, `ping`), este será un proceso hijo de `cmd`, por eso al finalizar se destruyen también sus descendientes (`descendants()`).
+
+```kotlin title="MenuProcesos.kt"
+import java.util.*
+import java.util.logging.FileHandler
+import java.util.logging.Logger
+import java.util.logging.SimpleFormatter
+
+// Finaliza el proceso y todos los procesos que haya lanzado
+fun finalizar(process: Process) {
+    process.descendants().forEach { it.destroy() }
+    process.destroy()
+}
+
+fun main() {
+    val logger = Logger.getLogger("MenuProcesos")
+    val fileHandler = FileHandler("procesos.log", true)
+    fileHandler.formatter = SimpleFormatter()
+    logger.addHandler(fileHandler)
+    val bgProcesses = mutableMapOf<Int, Process>()
+    val scanner = Scanner(System.`in`)
+    var running = true
+    while (running) {
+        println("\nMenú de procesos:")
+        println("1. Ejecutar comando en primer plano")
+        println("2. Ejecutar comando en segundo plano")
+        println("3. Listar procesos en segundo plano")
+        println("4. Finalizar proceso en segundo plano")
+        println("5. Salir")
+        print("Opción: ")
+        when (scanner.nextLine().trim()) {
+            "1" -> {
+                print("Comando: ")
+                val cmd = scanner.nextLine().split(" ")
+                // cmd /c permite usar también comandos internos como dir
+                val process = ProcessBuilder(listOf("cmd", "/c") + cmd)
+                    .redirectErrorStream(true)
+                    .start()
+                logger.info("Ejecutando en primer plano: ${cmd.joinToString(" ")}")
+                process.inputStream.bufferedReader().lines().forEach { println(it) }
+                println("Terminado con código ${process.waitFor()}")
+            }
+            "2" -> {
+                print("Comando: ")
+                val cmd = scanner.nextLine().split(" ")
+                val process = ProcessBuilder(listOf("cmd", "/c") + cmd)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                val pid = process.pid().toInt()
+                bgProcesses[pid] = process
+                logger.info("Ejecutando en segundo plano (PID $pid): ${cmd.joinToString(" ")}")
+                println("Lanzado en segundo plano con PID $pid")
+            }
+            "3" -> {
+                println("Procesos en segundo plano:")
+                bgProcesses.forEach { (pid, proc) ->
+                    println("PID $pid - Vivo: ${proc.isAlive}")
+                }
+            }
+            "4" -> {
+                print("PID a finalizar: ")
+                val pid = scanner.nextLine().toIntOrNull()
+                if (pid != null && bgProcesses.containsKey(pid)) {
+                    bgProcesses[pid]?.let { finalizar(it) }
+                    logger.info("Finalizado proceso en segundo plano PID $pid")
+                    println("Proceso $pid finalizado")
+                    bgProcesses.remove(pid)
+                } else {
+                    println("PID no válido")
+                }
+            }
+            "5" -> {
+                running = false
+                logger.info("Menú finalizado por el usuario")
+            }
+            else -> println("Opción no válida")
+        }
+    }
+    // Finalizar procesos en segundo plano al salir
+    bgProcesses.values.forEach { finalizar(it) }
+}
+```
+
+</TabItem>
+</Tabs>
+
+**Explicación de la solución**
+
+El programa es un bucle que muestra el menú, lee una opción con `Scanner` y la atiende con un `when`. La variable `running` controla cuándo termina: solo la opción 5 la pone a `false`.
+
+La diferencia entre las opciones 1 y 2 es la misma que hay entre los procesos en primer y segundo plano:
+
+- **Primer plano:** el menú lee toda la salida del proceso y llama a `waitFor()`, así que no vuelve a mostrarse hasta que el comando termina. Con `redirectErrorStream(true)`, los errores del comando también aparecen en pantalla y, al leer un único flujo, no hay riesgo de bloqueo.
+- **Segundo plano:** el menú guarda el proceso y sigue sin esperarlo. Como nadie va a leer su salida, se descarta con `Redirect.DISCARD`. Si no se hiciera, un comando que escribiera mucho llenaría el búfer y se quedaría bloqueado, sin que el usuario supiera por qué. Si se quisiera consultar esa salida más tarde, se podría redirigir a un fichero en lugar de descartarla.
+
+Los procesos en segundo plano se guardan en un mapa con el PID como clave. Es lo que permite listarlos (`isAlive` indica si siguen en ejecución) y localizar el que el usuario quiere finalizar. Antes de finalizarlo, se comprueba que el PID sea un número (`toIntOrNull()`) y que pertenezca a uno de nuestros procesos, para no intentar cerrar procesos ajenos.
+
+Cada acción importante se registra con el logger. Para un error, como un comando que no existe, se usa el nivel `warning`, que permite distinguirlo del funcionamiento normal al revisar el log.
+
+Por último, al salir se finalizan los procesos que sigan en marcha. Los procesos hijo no terminan automáticamente con el padre, así que, sin este paso, un `sleep 30` lanzado en segundo plano seguiría funcionando aunque el menú ya se hubiera cerrado.
+
+:::note Limitaciones de la versión de bash
+En bash, el comando se divide por espacios con `split(" ")`, por lo que no admite argumentos con espacios ni comillas: `echo "hola mundo"` llegaría a `echo` como dos argumentos con comillas incluidas. Además, al no pasar por un intérprete, tampoco se pueden usar tuberías ni redirecciones. Para admitirlas, se puede lanzar cada comando con `bash -c`, igual que se hace en las versiones de PowerShell y CMD, que no tienen este problema porque es el intérprete quien procesa la línea completa.
+:::
+</details>
