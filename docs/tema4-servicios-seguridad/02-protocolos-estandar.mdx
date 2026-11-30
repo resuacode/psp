@@ -3,6 +3,8 @@ sidebar_position: 2
 title: Protocolos Estándar
 ---
 
+import Ejercicio03 from './_ejercicios/ejercicio-03.mdx';
+
 # Implementación de Protocolos Estándar y Servicios
 
 Hasta ahora hemos trabajado en la capa de transporte (TCP/UDP), enviando bytes o texto crudo. Sin embargo, la mayoría de las aplicaciones modernas no reinventan la rueda, sino que utilizan **protocolos de capa de aplicación** estandarizados.
@@ -97,6 +99,18 @@ fun main() {
     println("Cuerpo: ${respuesta.body().take(100)}...")
 }
 ```
+
+### Ejercicio: consumir una API REST
+
+En este ejercicio usarás `HttpClient` para consultar una API real, sin escribir a mano la petición HTTP.
+
+<div className="ejercicio">
+
+#### Ejercicio 3: Consumo de API REST con HttpClient
+
+<Ejercicio03 />
+
+</div>
 
 ### Librerías Modernas en Kotlin: Ktor y Retrofit
 

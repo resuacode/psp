@@ -1,0 +1,40 @@
+**Enunciado:** Crea un programa que lance 5 hilos con nombre (`Hilo-0`, `Hilo-1`...). Cada hilo debe mostrar los números del 1 al 5, indicando en cada línea qué hilo la escribe, con una pausa de 500 ms entre número y número. Cuando hayan terminado todos los hilos, el programa debe mostrar `Todos los hilos han terminado`, y ese mensaje tiene que aparecer siempre en último lugar.
+
+**Requisitos:**
+- Usar la clase `Thread` o la función `thread()` de Kotlin.
+- Dar a cada hilo un nombre descriptivo y obtenerlo dentro del hilo con `Thread.currentThread().name`.
+- Esperar a que todos los hilos terminen antes de mostrar el mensaje final.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="Main.kt"
+import kotlin.concurrent.thread
+
+fun main() {
+    // thread() crea e inicia cada hilo; guardamos las referencias para esperarlos
+    val threads = List(5) { id ->
+        thread(name = "Hilo-$id") {
+            repeat(5) { num ->
+                println("[${Thread.currentThread().name}] Número: ${num + 1}")
+                Thread.sleep(500)
+            }
+        }
+    }
+    
+    // Esperar a que todos terminen
+    threads.forEach { it.join() }
+    println("Todos los hilos han terminado")
+}
+```
+
+**Explicación de la solución**
+
+`List(5) { id -> ... }` crea una lista de 5 elementos ejecutando el bloque para cada posición. Como `thread(...)` crea el hilo y lo inicia en el mismo momento, al terminar esta línea ya hay 5 hilos funcionando a la vez, y tenemos en la lista una referencia a cada uno.
+
+En la salida verás que los números se intercalan: primero aparece el 1 de todos los hilos, luego el 2... El orden dentro de cada ronda cambia de una ejecución a otra, porque lo decide el planificador. Lo que sí se mantiene es que cada hilo escribe sus números en orden, ya que dentro de un hilo el código es secuencial. Por eso es útil ponerles nombre: sin él, verías `Thread-0`, `Thread-1`... y sería más difícil seguir la salida.
+
+El segundo bucle es lo que garantiza que el mensaje final aparezca el último. `join()` bloquea al hilo principal hasta que el hilo indicado termina, y al llamarlo para los 5, el programa no continúa hasta que han terminado todos. Si se quitara, el mensaje aparecería al principio, porque el hilo principal llegaría a esa línea antes de que los demás hubieran escrito nada.
+
+Fíjate también en que hay dos bucles separados. Si hiciéramos `start()` y `join()` dentro del mismo bucle, cada hilo esperaría al anterior y se ejecutarían uno detrás de otro: el programa tardaría 12,5 segundos en lugar de 2,5.
+</details>

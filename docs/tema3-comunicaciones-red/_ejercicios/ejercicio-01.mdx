@@ -1,0 +1,70 @@
+**Enunciado:** Crea un servidor TCP que escuche en el puerto 5000 y un cliente que se conecte a él. El cliente envía una frase (por ejemplo, `hola mundo socket`), el servidor la devuelve convertida a mayúsculas y el cliente muestra la respuesta. El servidor atiende a un único cliente y después termina.
+
+Para probarlo, ejecuta primero el servidor y después el cliente, cada uno desde su propia terminal o configuración de ejecución.
+
+**Requisitos:**
+- Usar `ServerSocket` en el servidor y `Socket` en el cliente.
+- Leer y escribir texto línea a línea con `BufferedReader` y `PrintWriter`.
+- Mostrar en el servidor el mensaje recibido.
+- Cerrar los sockets al terminar.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorEco.kt"
+import java.net.ServerSocket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+
+fun main() {
+    val serverSocket = ServerSocket(5000)
+    println("Servidor Eco esperando en puerto 5000...")
+    
+    val clientSocket = serverSocket.accept() // Se bloquea hasta que llega un cliente
+    val input = BufferedReader(InputStreamReader(clientSocket.getInputStream()))
+    val output = PrintWriter(clientSocket.getOutputStream(), true) // true: envía cada línea al momento
+    
+    val mensaje = input.readLine() ?: "" // null si el cliente cierra sin enviar nada
+    println("Recibido: $mensaje")
+    
+    output.println(mensaje.uppercase())
+    
+    clientSocket.close()
+    serverSocket.close()
+}
+```
+
+```kotlin title="ClienteEco.kt"
+import java.net.Socket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+
+fun main() {
+    val socket = Socket("localhost", 5000)
+    val output = PrintWriter(socket.getOutputStream(), true)
+    val input = BufferedReader(InputStreamReader(socket.getInputStream()))
+    
+    output.println("hola mundo socket")
+    val respuesta = input.readLine()
+    println("Respuesta del servidor: $respuesta")
+    
+    socket.close()
+}
+```
+
+**Explicación de la solución**
+
+El servidor y el cliente siguen el patrón básico de TCP:
+
+1. El servidor crea el `ServerSocket` y se queda bloqueado en `accept()` hasta que alguien se conecta. Por eso hay que arrancarlo primero: si el cliente intenta conectarse antes, obtiene un error de conexión rechazada.
+2. El cliente crea el `Socket` indicando la dirección y el puerto del servidor. En ese momento se establece la conexión, y `accept()` devuelve al servidor un `Socket` nuevo para hablar con ese cliente.
+3. Cada lado obtiene sus flujos y los envuelve en clases cómodas para el texto: `BufferedReader` para leer líneas completas y `PrintWriter` para escribirlas.
+
+Los dos programas tienen que estar de acuerdo en el orden de la conversación: el cliente escribe y luego lee, y el servidor lee y luego escribe. Si ambos empezaran leyendo, los dos se quedarían esperando al otro para siempre.
+
+El segundo parámetro de `PrintWriter`, `true`, activa el *autoflush*: cada `println` se envía en el momento. Sin él, el texto podría quedarse en un búfer y el `readLine()` del otro lado no terminaría nunca. Y `readLine()` sabe dónde acaba el mensaje gracias al salto de línea que añade `println`: TCP solo transmite bytes, sin separar los mensajes.
+
+Por último, `readLine()` devuelve `null` si el otro extremo cierra la conexión sin enviar nada. Por eso, el servidor usa `?: ""`. Sin ello, `uppercase()` lanzaría una excepción si probaras a conectarte con `nc` y salieras sin escribir.
+</details>

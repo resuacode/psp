@@ -1,0 +1,84 @@
+**Enunciado:** Implementa una clase `SafeCounter` que guarde un contador y que se pueda usar desde varios hilos a la vez sin perder incrementos. Debe tener un método `increment()` y otro `getCount()`. Después, crea 10 hilos que incrementen el mismo contador 1000 veces cada uno y muestra el valor final, que debe ser **siempre** 10000. Para comprobarlo, escribe además una prueba unitaria.
+
+Antes de resolverlo, quita la sincronización y ejecuta el programa varias veces: deberías obtener valores menores que 10000 y distintos en cada ejecución.
+
+**Requisitos:**
+- Usar `@Synchronized` o un bloque `synchronized`.
+- Que el contador no se pueda modificar desde fuera de la clase.
+- Implementar una prueba unitaria con JUnit que verifique el resultado.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="SafeCounter.kt"
+class SafeCounter {
+    private var count = 0 // private: solo se modifica a través de increment()
+    
+    @Synchronized
+    fun increment() {
+        count++
+    }
+    
+    @Synchronized
+    fun getCount() = count
+}
+```
+
+```kotlin title="Main.kt"
+fun main() {
+    val counter = SafeCounter()
+    
+    val threads = List(10) {
+        Thread {
+            repeat(1000) {
+                counter.increment()
+            }
+        }
+    }
+    
+    threads.forEach { it.start() }
+    threads.forEach { it.join() }
+    
+    println("Contador final: ${counter.getCount()}") // Siempre 10000
+}
+```
+
+```kotlin title="SafeCounterTest.kt"
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+
+class SafeCounterTest {
+    @Test
+    fun `test concurrent increments`() {
+        val counter = SafeCounter()
+        val threads = List(10) {
+            Thread {
+                repeat(1000) {
+                    counter.increment()
+                }
+            }
+        }
+        
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        
+        assertEquals(10000, counter.getCount())
+    }
+}
+```
+
+**Explicación de la solución**
+
+`count++` parece una operación, pero son tres pasos: leer el valor, sumarle uno y escribirlo. Sin sincronización, dos hilos pueden leer el mismo valor a la vez y escribir el mismo resultado, de modo que se pierde un incremento. Es el problema que verás si quitas `@Synchronized`.
+
+Al marcar `increment()` con `@Synchronized`, solo un hilo puede ejecutarlo a la vez sobre el mismo objeto: los demás esperan en estado bloqueado hasta que el primero termine. Así, los tres pasos se hacen como una única operación y no se pierde ningún incremento.
+
+Hay dos detalles importantes del diseño de la clase:
+
+- **`count` es privado.** Si fuera público, cualquier código podría modificarlo sin pasar por el método sincronizado y la protección no serviría de nada. Encapsular el dato junto con su sincronización es exactamente la idea de monitor del Tema 1.
+- **`getCount()` también está sincronizado.** Aunque solo lee, así se garantiza que siempre devuelve el último valor escrito por cualquier hilo (visibilidad). En este programa, `join()` ya lo garantiza, pero la clase podría usarse en otros contextos en los que se lea mientras otros hilos escriben.
+
+La prueba repite la misma situación y comprueba el resultado con `assertEquals`. Recuerda que, en código concurrente, que una prueba pase no demuestra que el código sea correcto. Por eso se usan tantos hilos e iteraciones: para que, si hubiera un problema, sea muy probable que aparezca.
+
+Para un contador como este, una alternativa más ligera sería `AtomicInteger`, como se ve en el apartado de clases atómicas. `synchronized` es la opción general, que sirve también cuando hay varias operaciones o varios datos que proteger a la vez.
+</details>

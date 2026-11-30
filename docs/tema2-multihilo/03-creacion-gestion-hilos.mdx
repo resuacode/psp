@@ -3,6 +3,9 @@ sidebar_position: 3
 title: Creación y Gestión de Hilos
 ---
 
+import Ejercicio01 from './_ejercicios/ejercicio-01.mdx';
+import Ejercicio04 from './_ejercicios/ejercicio-04.mdx';
+
 # Creación y Gestión de Hilos
 
 En esta sección aprenderemos cómo crear, iniciar, gestionar y finalizar hilos en Kotlin. Exploraremos las diferentes formas de trabajar con hilos, desde el uso de la clase `Thread` tradicional hasta enfoques más modernos como las corrutinas de Kotlin.
@@ -168,6 +171,18 @@ fun main() {
     println("\nTodos los hilos han terminado")
 }
 ```
+
+### Ejercicio: crear y esperar varios hilos
+
+Con lo visto hasta aquí ya puedes crear varios hilos, darles nombre y esperar a que terminen.
+
+<div className="ejercicio">
+
+#### Ejercicio 1: Crear y ejecutar hilos básicos
+
+<Ejercicio01 />
+
+</div>
 
 ## Hilos daemon vs hilos normales
 
@@ -434,6 +449,18 @@ fun main() {
     scheduler.shutdown()
 }
 ```
+
+### Ejercicio: repartir tareas en un pool
+
+En este ejercicio, en lugar de crear un hilo por tarea, un pool reparte muchas tareas entre unos pocos hilos.
+
+<div className="ejercicio">
+
+#### Ejercicio 4: Pool de hilos con ExecutorService
+
+<Ejercicio04 />
+
+</div>
 
 ## Hilos virtuales (Java 21+)
 

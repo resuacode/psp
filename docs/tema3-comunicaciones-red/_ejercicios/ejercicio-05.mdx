@@ -1,0 +1,86 @@
+**Enunciado:** Crea un programa cliente que lea un archivo local y lo envíe a un servidor por TCP, y un servidor, en el puerto 5004, que reciba los datos y los guarde en un archivo nuevo llamado `copia_recibida.txt`. Si el archivo de prueba no existe, el cliente lo crea con un texto de ejemplo.
+
+La transferencia debe funcionar con cualquier tipo de archivo, no solo con texto. Para comprobarlo, prueba después a enviar una imagen (cambiando los nombres de los archivos) y comprueba que la copia se abre correctamente.
+
+**Requisitos:**
+- Usar flujos binarios (`InputStream` y `OutputStream`), no flujos de texto (`Reader` y `Writer`).
+- Copiar los datos por bloques usando un buffer de bytes.
+- El servidor debe saber cuándo ha terminado de recibir el archivo.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorArchivo.kt"
+import java.net.ServerSocket
+import java.io.FileOutputStream
+
+fun main() {
+    val serverSocket = ServerSocket(5004)
+    println("Esperando archivo en puerto 5004...")
+    
+    val socket = serverSocket.accept()
+    val input = socket.getInputStream()
+    val fileOutput = FileOutputStream("copia_recibida.txt")
+    
+    val buffer = ByteArray(4096)
+    var bytesRead: Int
+    
+    // Leer del socket y escribir en archivo hasta que el cliente cierre (-1)
+    while (input.read(buffer).also { bytesRead = it } != -1) {
+        fileOutput.write(buffer, 0, bytesRead)
+    }
+    
+    println("Archivo recibido y guardado.")
+    
+    fileOutput.close()
+    socket.close()
+    serverSocket.close()
+}
+```
+
+```kotlin title="ClienteArchivo.kt"
+import java.net.Socket
+import java.io.FileInputStream
+import java.io.File
+
+fun main() {
+    val archivo = File("prueba.txt") // Asegúrate de que este archivo exista
+    if (!archivo.exists()) {
+        archivo.writeText("Hola, este es un archivo de prueba para enviar por red.")
+    }
+
+    val socket = Socket("localhost", 5004)
+    val fileInput = FileInputStream(archivo)
+    val output = socket.getOutputStream()
+    
+    val buffer = ByteArray(4096)
+    var bytesRead: Int
+    
+    println("Enviando archivo...")
+    while (fileInput.read(buffer).also { bytesRead = it } != -1) {
+        output.write(buffer, 0, bytesRead)
+    }
+    
+    println("Archivo enviado.")
+    
+    fileInput.close()
+    socket.close() // Al cerrar, el servidor recibe el final de los datos
+}
+```
+
+**Explicación de la solución**
+
+Los flujos de texto (`Reader`, `Writer`, `readLine()`...) interpretan los bytes como caracteres en una codificación concreta. Con un archivo de texto no hay problema, pero una imagen o un PDF contienen bytes que no corresponden a caracteres válidos, y al convertirlos se modificarían: la copia quedaría dañada. Con `InputStream` y `OutputStream`, los bytes pasan tal cual, sin interpretarlos, y la copia es idéntica al original.
+
+Los dos programas usan el mismo bucle para copiar:
+
+- `read(buffer)` lee **como máximo** 4096 bytes y devuelve cuántos ha leído realmente, que pueden ser menos (por ejemplo, en el último bloque del archivo o si aún no han llegado más datos por la red).
+- `write(buffer, 0, bytesRead)` escribe solo esos bytes. Si se escribiera el buffer completo, el último bloque añadiría al archivo los restos del bloque anterior.
+- Cuando no quedan datos, `read()` devuelve `-1` y el bucle termina.
+
+Usar un buffer hace que la copia sea eficiente: se leen y se envían bloques de 4 KB, en lugar de hacer una operación por cada byte.
+
+¿Cómo sabe el servidor que el archivo ha terminado? En este protocolo, el final del archivo es **el cierre de la conexión**: cuando el cliente cierra el socket, el `read()` del servidor devuelve `-1`. Es la forma más sencilla, pero solo permite enviar un archivo por conexión. Si quisiéramos enviar varios, o también su nombre, habría que acordar un formato: por ejemplo, enviar antes el nombre y el tamaño, y que el servidor lea exactamente ese número de bytes.
+
+Desde Java 9, el bucle completo se puede sustituir por `fileInput.transferTo(output)`, que hace lo mismo internamente.
+</details>

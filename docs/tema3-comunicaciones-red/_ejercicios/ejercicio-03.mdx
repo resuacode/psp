@@ -1,0 +1,119 @@
+**Enunciado:** Crea un juego de "Adivina el número" en red. El servidor, en el puerto 5002, genera un número secreto entre 1 y 100 **para cada cliente** que se conecta y le da la bienvenida. El cliente envía números, uno por línea, y el servidor responde a cada uno con `Mayor` (el número secreto es mayor), `Menor` o `Correcto`. Si recibe algo que no es un número, responde pidiendo un número válido. Al acertar, el servidor cierra la conexión con ese cliente.
+
+El servidor debe poder atender a varios jugadores a la vez, cada uno con su propio número, y no detenerse nunca. Escribe también un cliente de consola que pida los intentos al usuario.
+
+**Requisitos:**
+- Crear un hilo para atender a cada cliente.
+- Que el número secreto de un cliente no afecte a los demás.
+- Cerrar el socket de cada cliente al terminar, también si se desconecta de forma inesperada.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorAdivina.kt"
+import java.net.ServerSocket
+import java.net.Socket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+import kotlin.concurrent.thread
+import kotlin.random.Random
+
+fun main() {
+    val serverSocket = ServerSocket(5002)
+    println("Servidor 'Adivina el número' iniciado...")
+
+    while (true) {
+        val clientSocket = serverSocket.accept()
+        // Cada cliente se atiende en su propio hilo; el principal vuelve a accept()
+        thread {
+            manejarCliente(clientSocket)
+        }
+    }
+}
+
+fun manejarCliente(socket: Socket) {
+    try {
+        val input = BufferedReader(InputStreamReader(socket.getInputStream()))
+        val output = PrintWriter(socket.getOutputStream(), true)
+        
+        val numeroSecreto = Random.nextInt(1, 101) // Variable local: propia de este cliente
+        println("Cliente conectado. Número secreto: $numeroSecreto")
+        
+        output.println("Adivina el número (1-100):")
+        
+        var linea: String?
+        while (input.readLine().also { linea = it } != null) {
+            val intento = linea?.toIntOrNull()
+            
+            if (intento == null) {
+                output.println("Por favor, envía un número válido.")
+                continue
+            }
+            
+            when {
+                intento < numeroSecreto -> output.println("Mayor")
+                intento > numeroSecreto -> output.println("Menor")
+                else -> {
+                    output.println("Correcto")
+                    break // Terminar conexión
+                }
+            }
+        }
+    } catch (e: Exception) {
+        println("Error: ${e.message}")
+    } finally {
+        socket.close()
+    }
+}
+```
+
+```kotlin title="ClienteAdivina.kt"
+import java.net.Socket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+
+fun main() {
+    val socket = Socket("localhost", 5002)
+    val output = PrintWriter(socket.getOutputStream(), true)
+    val input = BufferedReader(InputStreamReader(socket.getInputStream()))
+    
+    // Leer mensaje inicial del servidor
+    println(input.readLine())
+    
+    val scanner = java.util.Scanner(System.`in`)
+    
+    while (true) {
+        print("Tu intento: ")
+        val intento = scanner.nextLine()
+        
+        output.println(intento)
+        val respuesta = input.readLine()
+        println("Servidor: $respuesta")
+        
+        if (respuesta == "Correcto") {
+            println("¡Ganaste!")
+            break
+        }
+    }
+    
+    socket.close()
+}
+```
+
+**Explicación de la solución**
+
+El servidor separa dos tareas:
+
+- **El hilo principal** solo acepta conexiones. En cuanto `accept()` devuelve un cliente, lanza un hilo para atenderlo y vuelve de inmediato a `accept()`. Así, un jugador que tarda en escribir no impide que entren otros.
+- **Cada hilo** mantiene la conversación con un único cliente en `manejarCliente`.
+
+El número secreto es una **variable local** de `manejarCliente`. Cada hilo tiene su propia pila, así que cada cliente tiene su propio número y no hace falta ninguna sincronización. Si el número fuera una variable global compartida, todos los jugadores adivinarían el mismo, y además habría que protegerla.
+
+La conversación sigue un protocolo sencillo, que el cliente y el servidor deben respetar: el servidor saluda primero, y después, por cada línea que envía el cliente, el servidor responde exactamente con una. Por eso, el cliente lee el saludo antes de entrar en el bucle, y después hace siempre un `println` seguido de un `readLine`.
+
+El bucle del servidor termina en dos casos: cuando el jugador acierta (`break`) o cuando `readLine()` devuelve `null`, porque el cliente ha cerrado la conexión. El bloque `finally` cierra el socket en cualquiera de los dos casos, e incluso si se produce una excepción, por ejemplo si el cliente se desconecta de forma brusca.
+
+Puedes comprobar que el servidor es concurrente abriendo dos clientes a la vez: cada uno recibe respuestas a sus intentos sin esperar al otro, y en la consola del servidor verás dos números secretos distintos.
+</details>

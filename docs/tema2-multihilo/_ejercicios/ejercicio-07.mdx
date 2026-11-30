@@ -1,0 +1,57 @@
+**Enunciado:** Crea un Flow que emita los números del 1 al 100, con una pausa de 50 ms antes de cada uno para simular que se generan lentamente. Sobre ese Flow, quédate con los números pares, elévalos al cuadrado, toma solo los 10 primeros resultados y muéstralos por pantalla. Para ver cómo avanza el procesamiento, muestra también un mensaje cada vez que se filtra y cada vez que se transforma un número.
+
+Antes de ejecutarlo, piensa: ¿cuántos números del 1 al 100 llegarán a generarse?
+
+**Requisitos:**
+- Crear el Flow a partir de un rango con `asFlow()`.
+- Usar los operadores `onEach`, `filter`, `map` y `take`.
+- Recoger los resultados con `collect`.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="FlowProcessing.kt"
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+fun main() = runBlocking {
+    println("Procesando números...")
+    
+    (1..100).asFlow()
+        .onEach { delay(50) } // Simula generación lenta
+        .filter { 
+            println("Filtrando: $it")
+            it % 2 == 0 
+        }
+        .map { 
+            println("Transformando: $it")
+            it * it 
+        }
+        .take(10)
+        .collect { value ->
+            println("✓ Resultado: $value")
+        }
+    
+    println("\nProcesamiento completado")
+}
+```
+
+**Explicación de la solución**
+
+La salida muestra cómo trabaja un Flow: los números **no** se filtran todos primero y se transforman todos después, como ocurriría con una lista. Cada número recorre toda la cadena antes de que se genere el siguiente:
+
+```text
+Filtrando: 1
+Filtrando: 2
+Transformando: 2
+✓ Resultado: 4
+Filtrando: 3
+...
+```
+
+El número 1 no pasa el filtro, así que no llega a `map`. El 2 sí lo pasa, se transforma en 4 y llega a `collect`. Solo entonces se genera el 3.
+
+Por eso, la respuesta a la pregunta del enunciado es **20**. `take(10)` cancela el Flow en cuanto recibe el décimo resultado (el de 20, que da 400), y los números del 21 al 100 nunca llegan a generarse. Con una lista, se habrían generado, filtrado y transformado los 100 números, aunque después solo se usaran 10. Esta forma de procesar bajo demanda es lo que hace que los Flows sean adecuados para datos que llegan poco a poco o que no tienen fin, como las lecturas de un sensor.
+
+Ten en cuenta también que nada de lo anterior se ejecuta hasta que se llama a `collect`. Los operadores solo describen qué hacer con cada valor, y es `collect` quien pone en marcha el Flow. Como el programa tarda unos 50 ms por número, la ejecución completa dura alrededor de un segundo.
+</details>

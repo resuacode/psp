@@ -12,7 +12,7 @@ Todas las versiones de librerías que aparecen en los apuntes se comprobaron en 
 :::
 
 :::info Revisión de noviembre de 2026
-Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo: ahora se explica por qué se usa cada mecanismo, en qué situaciones encaja y en qué se diferencia de las alternativas. Las erratas corregidas durante esta revisión se indican en el apartado de cada tema.
+Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo: ahora se explica por qué se usa cada mecanismo, en qué situaciones encaja y en qué se diferencia de las alternativas. Además, los ejercicios aparecen también dentro de la teoría, destacados en un recuadro, y sus soluciones incluyen una explicación. Las erratas corregidas durante esta revisión se indican en el apartado de cada tema.
 :::
 
 ## Tema 0 · Introducción a Kotlin
@@ -113,6 +113,8 @@ Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo:
 - **Modelo híbrido de hilos**: no es el más común en los sistemas operativos, ya que Linux y Windows usan hilos de kernel. Lo suelen implementar los entornos de ejecución, como la JVM con los hilos virtuales.
 - **Dispatchers en Android**: no son específicos de Android; son los mismos de `kotlinx.coroutines`.
 - **Orden de salida**: el orden entre el hilo principal y un hilo recién lanzado no está garantizado.
+- **Ejercicios**: ahora aparecen también dentro de la teoría, justo después del apartado necesario para resolverlos. Los enunciados son más detallados y cada solución incluye una explicación.
+- **Ejercicio 8**: no compilaba, porque `startProcessor` estaba declarada como extensión de `CoroutineScope` dentro de la clase `Logger` y no se podía llamar como `logger.startProcessor()`. Ahora recibe el scope como parámetro y devuelve su `Job`. Además, el programa ya no espera un tiempo fijo antes de cerrar el canal: cierra el canal y espera a que el procesador muestre todos los mensajes.
 
 ## Tema 3 · Comunicaciones en red con sockets
 
@@ -126,6 +128,9 @@ Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo:
 - **Socket y conexión**: un socket se identifica por su IP y su puerto; una conexión TCP se identifica por la pareja de sockets.
 - **Cierre de sockets**: no cerrarlos no provoca el estado `TIME_WAIT`, que es normal tras un cierre correcto. El problema es que se agotan los recursos y el otro extremo no se entera del final de la comunicación.
 - **`isConnected`** indica si el socket llegó a conectarse, no si la conexión sigue viva.
+- **Ejercicios**: ahora aparecen también dentro de la teoría, justo después del apartado necesario para resolverlos. Los enunciados son más detallados y cada solución incluye una explicación.
+- **Ejercicio 1**: el servidor fallaba con una excepción si el cliente cerraba la conexión sin enviar nada. Ahora lo trata como un mensaje vacío.
+- **Ejercicio 4**: el enunciado pedía reenviar cada mensaje a los demás clientes, pero el servidor también se lo devolvía a quien lo había escrito. Ahora se lo salta.
 
 ## Tema 4 · Servicios en red y seguridad
 
@@ -155,6 +160,7 @@ Se han mejorado las explicaciones de los temas 1 a 4, sin añadir temario nuevo:
 - **Autenticación en TLS**: un `SSLSocket` no comprueba por defecto que el certificado corresponda al servidor al que nos conectamos. Se explica cómo activar esa comprobación.
 - **Depuración de TLS**: se actualizan los mensajes que hay que buscar en el log de la JVM. `ignore cert` y `Cipher Suite:` no aparecen en Java 21, donde se usan `Negotiated protocol version` y `"cipher suite"`.
 - **Servidor con un hilo por cliente**: con 10.000 clientes, el sistema no colapsa necesariamente, pero puede quedarse sin memoria o malgastar tiempo cambiando de hilo.
+- **Ejercicios**: ahora aparecen también dentro de la teoría, justo después del apartado necesario para resolverlos. Los enunciados son más detallados y cada solución incluye una explicación.
 
 ### Proyectos
 

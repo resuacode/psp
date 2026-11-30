@@ -1,0 +1,88 @@
+**Enunciado:** Implementa un sistema de logging para un programa con muchas corrutinas. Las corrutinas no escriben directamente los mensajes, sino que los envían a un `Channel`, y una única corrutina dedicada los recibe y los muestra por pantalla con la hora, el nivel y el nombre de la corrutina que los envió. Simula 10 corrutinas trabajadoras que registren tres mensajes cada una: al empezar, mientras procesan y al terminar, con pausas aleatorias entre ellos.
+
+Cuando terminen los trabajadores, el programa debe acabar sin perder ningún mensaje.
+
+**Requisitos:**
+- Crear una clase `Logger` con un `Channel` de eventos de log, una función `log` para enviar mensajes y otra para iniciar la corrutina que los procesa.
+- Identificar a cada trabajador con un `CoroutineName`.
+- Cerrar el canal cuando ya no se vayan a enviar más mensajes y esperar a que la corrutina de procesamiento termine de mostrarlos.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="LoggingSystem.kt"
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.*
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+data class LogEvent(
+    val level: String,
+    val message: String,
+    val coroutineName: String,
+    val timestamp: LocalDateTime = LocalDateTime.now()
+)
+
+class Logger {
+    private val channel = Channel<LogEvent>(Channel.UNLIMITED)
+    private val formatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+    
+    // Lanza en el scope indicado la corrutina que procesa los mensajes
+    fun startProcessor(scope: CoroutineScope): Job = scope.launch {
+        for (event in channel) { // Termina cuando se cierra el canal y se vacía
+            val time = event.timestamp.format(formatter)
+            println("[$time] [${event.level}] [${event.coroutineName}] ${event.message}")
+        }
+    }
+    
+    suspend fun log(level: String, message: String) {
+        val name = currentCoroutineContext()[CoroutineName]?.name ?: "unknown"
+        channel.send(LogEvent(level, message, name))
+    }
+    
+    fun close() {
+        channel.close()
+    }
+}
+
+fun main() = runBlocking {
+    val logger = Logger()
+    
+    // Iniciar procesador de logs
+    val processor = logger.startProcessor(this)
+    
+    // Lanzar trabajadores
+    val jobs = List(10) { id ->
+        launch(CoroutineName("Worker-$id")) {
+            logger.log("INFO", "Iniciado")
+            delay((100..500).random().toLong())
+            logger.log("DEBUG", "Procesando datos...")
+            delay((100..500).random().toLong())
+            logger.log("INFO", "Finalizado")
+        }
+    }
+    
+    jobs.joinAll()    // Ya no se enviarán más mensajes
+    logger.close()    // El bucle del procesador terminará al vaciar el canal
+    processor.join()  // Esperar a que se muestren todos los mensajes
+}
+```
+
+**Explicación de la solución**
+
+Es el patrón productor-consumidor aplicado a un log: los 10 trabajadores son los productores, la corrutina del procesador es el único consumidor y el `Channel` es la cola que los une. Como solo hay una corrutina que escribe en pantalla, los mensajes nunca se mezclan, y los trabajadores no necesitan ningún `Mutex`: el canal ya se encarga de que los envíos desde varias corrutinas sean seguros.
+
+Algunos detalles del diseño:
+
+- **`Channel.UNLIMITED`** hace que `send()` nunca tenga que esperar, de modo que registrar un mensaje no retrasa al trabajador. Es razonable para un log, pero, si los mensajes llegaran mucho más rápido de lo que se procesan, se irían acumulando en memoria. Un canal con capacidad limitada frenaría a los trabajadores.
+- **`CoroutineName`** se añade al contexto de cada trabajador al lanzarlo, y `log` lo recupera con `currentCoroutineContext()`. Así, quien registra un mensaje no tiene que indicar quién es.
+- **`startProcessor`** recibe el scope en el que lanzar la corrutina y devuelve su `Job`, para poder esperarla después.
+
+La parte más importante es el **orden de cierre** al final de `main`:
+
+1. `joinAll()` espera a los trabajadores. A partir de aquí, nadie va a enviar más mensajes.
+2. `close()` cierra el canal. El bucle `for` del procesador no se corta de inmediato: sigue recibiendo los mensajes que quedaban en el canal y termina cuando lo vacía.
+3. `processor.join()` espera a que el procesador haya mostrado el último mensaje.
+
+Si se cerrara el canal antes de que terminaran los trabajadores, sus `send()` fallarían con una excepción. Y si no se cerrara nunca, el procesador se quedaría esperando mensajes para siempre y `runBlocking` no terminaría, porque espera a todas sus corrutinas hijas.
+</details>

@@ -1,0 +1,79 @@
+**Enunciado:** Implementa un servidor UDP de hora que escuche en el puerto 5001. Cada vez que reciba un datagrama, sea cual sea su contenido, debe responder **al mismo equipo y puerto que lo envió** con la fecha y la hora actuales. El servidor no termina nunca: después de responder, vuelve a esperar el siguiente datagrama.
+
+Escribe también un cliente que envíe un datagrama vacío al servidor, espere la respuesta y la muestre. Puedes ejecutar el cliente varias veces con el servidor en marcha.
+
+**Requisitos:**
+- Usar `DatagramSocket` y `DatagramPacket`.
+- Obtener la dirección y el puerto del cliente a partir del datagrama recibido.
+- Convertir a texto solo los bytes recibidos, no todo el buffer.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorHoraUDP.kt"
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.time.LocalDateTime
+
+fun main() {
+    val socket = DatagramSocket(5001)
+    val buffer = ByteArray(1024)
+    println("Servidor UDP de Hora iniciado...")
+
+    while (true) {
+        val packet = DatagramPacket(buffer, buffer.size)
+        socket.receive(packet) // Espera petición
+        
+        val fecha = LocalDateTime.now().toString()
+        val respuestaBytes = fecha.toByteArray()
+        
+        // Respondemos a la dirección y el puerto de quien envió la petición
+        val respuestaPacket = DatagramPacket(
+            respuestaBytes, 
+            respuestaBytes.size, 
+            packet.address, 
+            packet.port
+        )
+        
+        socket.send(respuestaPacket)
+        println("Hora enviada a ${packet.address}:${packet.port}")
+    }
+}
+```
+
+```kotlin title="ClienteHoraUDP.kt"
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+
+fun main() {
+    val socket = DatagramSocket() // Puerto libre elegido por el sistema
+    val direccion = InetAddress.getByName("localhost")
+    val buffer = ByteArray(0) // Paquete vacío
+    
+    // Enviar solicitud
+    val packet = DatagramPacket(buffer, buffer.size, direccion, 5001)
+    socket.send(packet)
+    
+    // Recibir respuesta
+    val bufferRx = ByteArray(1024)
+    val packetRx = DatagramPacket(bufferRx, bufferRx.size)
+    socket.receive(packetRx)
+    
+    val hora = String(packetRx.data, 0, packetRx.length) // Solo los bytes recibidos
+    println("Hora del servidor: $hora")
+    
+    socket.close()
+}
+```
+
+**Explicación de la solución**
+
+En UDP no hay conexión, así que el servidor no sabe nada del cliente hasta que le llega un datagrama. La información para responder viene en el propio datagrama: `packet.address` y `packet.port` indican desde dónde se envió. El servidor crea un datagrama nuevo con la respuesta y esos datos como destino.
+
+El cliente crea su `DatagramSocket` sin indicar puerto, de modo que el sistema le asigna uno libre. Es ese puerto el que ve el servidor en `packet.port`, y por eso la respuesta llega al cliente, que la está esperando en `receive()`. Si ejecutas el cliente varias veces, verás en el servidor que cada vez llega desde un puerto distinto.
+
+El servidor reutiliza el mismo buffer de 1024 bytes para todos los datagramas. Al recibir, `packet.length` indica cuántos bytes han llegado realmente. Por eso, el cliente convierte a texto solo esa parte, con `String(data, 0, length)`. Si convirtiera el buffer completo, obtendría la fecha seguida de cientos de caracteres nulos.
+
+A diferencia de TCP, nada garantiza que los datagramas lleguen. Si el servidor no está en marcha, el cliente se queda esperando para siempre en `receive()`, porque su petición se ha perdido sin ningún error. En un cliente real, se establecería un tiempo máximo de espera con `socket.soTimeout = 2000`: si no llega respuesta, `receive()` lanza una `SocketTimeoutException`, y el cliente puede reintentarlo o avisar al usuario.
+</details>

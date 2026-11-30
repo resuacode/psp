@@ -1,0 +1,59 @@
+**Enunciado:** Crea un pool de 4 hilos y envíale 20 tareas. Cada tarea simula un cálculo que tarda un tiempo aleatorio entre 500 y 2000 ms. Cada tarea debe mostrar qué hilo del pool la ejecuta, cuándo empieza y, al terminar, cuánto ha tardado y cuántas tareas se han completado ya en total (por ejemplo, `(7/20)`). Al final, el programa debe mostrar el número de tareas completadas y el tiempo total.
+
+Fíjate en el tiempo total: ¿se parece más a la suma de las duraciones de las 20 tareas o a esa suma dividida entre 4?
+
+**Requisitos:**
+- Usar `Executors.newFixedThreadPool(4)` y enviar las tareas con `submit`.
+- Contar las tareas completadas de forma segura entre hilos.
+- Cerrar el pool y esperar a que terminen todas las tareas antes de mostrar las estadísticas.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ThreadPoolExample.kt"
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+fun main() {
+    val executor = Executors.newFixedThreadPool(4)
+    val completedTasks = AtomicInteger(0) // Lo incrementan varios hilos del pool
+    val startTime = System.currentTimeMillis()
+    
+    repeat(20) { id ->
+        executor.submit {
+            val taskStart = System.currentTimeMillis()
+            println("[${Thread.currentThread().name}] Tarea $id iniciada")
+            
+            Thread.sleep((500..2000).random().toLong())
+            
+            val taskEnd = System.currentTimeMillis()
+            val completed = completedTasks.incrementAndGet()
+            println("[${Thread.currentThread().name}] Tarea $id completada " +
+                    "en ${taskEnd - taskStart}ms ($completed/20)")
+        }
+    }
+    
+    executor.shutdown() // No se aceptan más tareas
+    executor.awaitTermination(1, TimeUnit.MINUTES) // Esperar a las pendientes
+    
+    val totalTime = System.currentTimeMillis() - startTime
+    println("\n=== Estadísticas ===")
+    println("Tareas completadas: ${completedTasks.get()}")
+    println("Tiempo total: ${totalTime}ms")
+}
+```
+
+**Explicación de la solución**
+
+Las 20 tareas se envían de golpe, pero el pool solo tiene 4 hilos. Las 4 primeras empiezan enseguida y las demás esperan en la cola interna del pool. Cada vez que un hilo termina una tarea, coge la siguiente. En la salida verás que los nombres de los hilos (`pool-1-thread-1` a `pool-1-thread-4`) se repiten, porque los mismos 4 hilos atienden todas las tareas. Esa reutilización es la ventaja de un pool frente a crear un hilo por tarea.
+
+Como cada tarea dura de media 1,25 segundos, las 20 suman unos 25 segundos. Con 4 hilos trabajando a la vez, el tiempo total ronda los 6 o 7 segundos, es decir, aproximadamente la cuarta parte. No es exactamente la cuarta parte porque las tareas tienen duraciones distintas, y al final puede haber hilos parados mientras otros terminan sus últimas tareas.
+
+El contador de tareas completadas es un `AtomicInteger` porque lo modifican los 4 hilos del pool. Con un `Int` normal se podrían perder incrementos. `incrementAndGet()` suma uno y devuelve el valor nuevo en una sola operación, y por eso cada tarea puede mostrar su posición sin que dos muestren el mismo número.
+
+Por último, hay que cerrar el pool en dos pasos:
+
+- **`shutdown()`** indica que no se van a enviar más tareas, pero no detiene las que hay. Sin él, los hilos del pool seguirían esperando tareas nuevas y el programa no terminaría nunca.
+- **`awaitTermination()`** espera a que acaben las tareas pendientes, con un límite de tiempo. Sin él, las estadísticas se mostrarían de inmediato, con 0 tareas completadas.
+</details>

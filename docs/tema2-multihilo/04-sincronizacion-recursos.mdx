@@ -3,6 +3,10 @@ sidebar_position: 4
 title: Sincronización y Compartición de Recursos
 ---
 
+import Ejercicio02 from './_ejercicios/ejercicio-02.mdx';
+import Ejercicio03 from './_ejercicios/ejercicio-03.mdx';
+import Ejercicio05 from './_ejercicios/ejercicio-05.mdx';
+
 # Sincronización y Compartición de Recursos entre Hilos
 
 Como vimos en la introducción, los hilos de un proceso comparten la memoria. Eso hace muy fácil intercambiar datos entre ellos, pero también abre la puerta a que se pisen el trabajo unos a otros. **Sincronizar** es coordinar a los hilos para que esto no ocurra.
@@ -193,6 +197,18 @@ La consecuencia práctica es que **todos los accesos a un mismo dato deben sincr
 :::
 
 En `withdraw()` se ve bien por qué hay que proteger el bloque entero: comprobar el saldo y restarlo deben ser una única operación. Si se protegieran por separado, dos hilos podrían comprobar a la vez que hay saldo suficiente y retirar los dos, dejando la cuenta en negativo.
+
+### Ejercicio: proteger un contador compartido
+
+Este ejercicio reproduce el problema del contador del principio del apartado y lo resuelve con `synchronized`.
+
+<div className="ejercicio">
+
+#### Ejercicio 2: Contador compartido con sincronización
+
+<Ejercicio02 />
+
+</div>
 
 ### 2. Clases atómicas
 
@@ -518,6 +534,26 @@ fun main() {
 }
 ```
 
+### Ejercicio: transferencias sin interbloqueo
+
+En este ejercicio aplicarás la técnica de ordenar los locks a un caso en el que el interbloqueo es casi seguro si no se hace.
+
+<div className="ejercicio">
+
+#### Ejercicio 5: Detección y prevención de deadlock
+
+<Ejercicio05 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 2: Transferencias sin interbloqueo](./01-index.mdx#ejercicio-extra-2-transferencias-sin-interbloqueo)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
+
 ## Colecciones concurrentes
 
 Las colecciones normales (`mutableListOf`, `mutableMapOf`...) no están preparadas para que varios hilos las modifiquen a la vez: pueden perder elementos, lanzar excepciones o quedar corruptas. Podríamos protegerlas con un bloqueo, pero haríamos pasar de uno en uno a todos los hilos para cualquier operación.
@@ -618,6 +654,18 @@ fun main() {
     println("Finalizado")
 }
 ```
+
+### Ejercicio: productores y consumidores
+
+Este ejercicio monta el patrón productor-consumidor completo, con varios hilos a cada lado y una señal de finalización.
+
+<div className="ejercicio">
+
+#### Ejercicio 3: Productor-Consumidor con BlockingQueue
+
+<Ejercicio03 />
+
+</div>
 
 ## Volatile y visibilidad de memoria
 
@@ -787,6 +835,18 @@ fun main() {
     }
 }
 ```
+
+### Para practicar con CountDownLatch
+
+Los mecanismos de coordinación de este apartado se practican en uno de los ejercicios extra del tema.
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 1: Carrera de caracoles](./01-index.mdx#ejercicio-extra-1-carrera-de-caracoles)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ## Ejemplo práctico: Sistema productor-consumidor completo
 

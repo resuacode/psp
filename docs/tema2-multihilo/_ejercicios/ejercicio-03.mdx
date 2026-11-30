@@ -1,0 +1,72 @@
+**Enunciado:** Implementa un sistema productor-consumidor con 2 hilos productores y 3 hilos consumidores que se comunican mediante una cola bloqueante. Cada productor genera 20 números aleatorios entre 0 y 99, los mete en la cola y muestra cuántos elementos hay en ella. Cada consumidor saca números de la cola y muestra cuál procesa. Los productores tardan 100 ms en generar cada número y los consumidores, 150 ms en procesarlo.
+
+Cuando los productores hayan terminado y se hayan procesado todos los números, todos los consumidores deben terminar y el programa debe mostrar `Sistema finalizado`.
+
+**Requisitos:**
+- Usar un `ArrayBlockingQueue` con capacidad 10.
+- Usar `put()` para añadir y `take()` para sacar elementos.
+- Implementar una señal de finalización (*poison pill*) para avisar a los consumidores de que no llegarán más números.
+- El hilo principal debe esperar a todos los hilos antes de terminar.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ProducerConsumer.kt"
+import java.util.concurrent.ArrayBlockingQueue
+import kotlin.concurrent.thread
+import kotlin.random.Random
+
+fun main() {
+    val queue = ArrayBlockingQueue<Int>(10)
+    val POISON_PILL = -1 // Valor que nunca genera un productor
+    
+    // Productores
+    val producers = List(2) { id ->
+        thread(name = "Productor-$id") {
+            repeat(20) {
+                val num = Random.nextInt(100)
+                queue.put(num) // Se bloquea si la cola está llena
+                println("[P-$id] Produjo: $num (Cola: ${queue.size})")
+                Thread.sleep(100)
+            }
+        }
+    }
+    
+    // Consumidores
+    val consumers = List(3) { id ->
+        thread(name = "Consumidor-$id") {
+            while (true) {
+                val num = queue.take() // Se bloquea si la cola está vacía
+                if (num == POISON_PILL) {
+                    queue.put(POISON_PILL) // Pasar la señal
+                    break
+                }
+                println("[C-$id] Consumió: $num")
+                Thread.sleep(150)
+            }
+        }
+    }
+    
+    // Esperar a productores y enviar señal de fin
+    producers.forEach { it.join() }
+    queue.put(POISON_PILL)
+    
+    // Esperar a consumidores
+    consumers.forEach { it.join() }
+    println("Sistema finalizado")
+}
+```
+
+**Explicación de la solución**
+
+La cola bloqueante hace todo el trabajo de coordinación, por lo que ni productores ni consumidores necesitan ningún bloqueo propio:
+
+- Si un consumidor llama a `take()` con la cola vacía, se queda esperando sin consumir CPU hasta que llegue un número.
+- Si un productor llama a `put()` con la cola llena, se queda esperando hasta que haya hueco. Aquí los productores generan 20 números por segundo entre los dos y los consumidores procesan unos 20, así que la cola se mantiene casi vacía. Si los hicieras más lentos, verías que la cola no pasa nunca de 10 elementos.
+
+La parte más delicada es **cómo terminar**. Un consumidor que espera en `take()` no tiene forma de saber que los productores han acabado, y se quedaría bloqueado para siempre. La solución es una *poison pill*: un valor especial, que nunca puede ser un dato real (aquí, `-1`), que significa "se acabó".
+
+El hilo principal la envía **después** de esperar a los productores con `join()`, ya que, si lo hiciera antes, algún consumidor podría terminar mientras aún llegan números. Hay un único valor de fin para tres consumidores, y por eso cada consumidor que lo recibe lo vuelve a meter en la cola antes de salir: así le llega también al siguiente. Otra opción igual de válida sería enviar un valor de fin por cada consumidor.
+
+Como la cola es FIFO y la señal se mete cuando ya se han producido todos los números, los consumidores procesan todos los datos antes de encontrarla.
+</details>

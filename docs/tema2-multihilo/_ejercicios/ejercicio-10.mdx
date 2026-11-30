@@ -1,0 +1,159 @@
+**Enunciado:** Implementa un gestor de tareas con corrutinas, `TaskManager`, que permita enviar tareas, cancelar una tarea concreta o todas, y consultar estadísticas. Cada tarea tiene un identificador, un nombre, una duración y puede estar configurada para fallar al terminar. Mientras se ejecuta, cada tarea debe mostrar su progreso cada segundo.
+
+Prueba el gestor con cinco tareas: tres normales de 2, 3 y 5 segundos, una de 2 segundos que falla y una de 10 segundos que se cancela a los 2 segundos. Al final, muestra cuántas tareas se han completado, cuántas han fallado y cuántas siguen en ejecución. El fallo de una tarea no debe afectar a las demás.
+
+**Requisitos:**
+- Usar un `CoroutineScope` propio del gestor, con `Dispatchers.Default` y un `SupervisorJob`.
+- Guardar los `Job` de las tareas en ejecución para poder cancelarlas, y quitarlos al terminar.
+- Hacer que las tareas comprueben si se han cancelado (cancelación cooperativa).
+- Capturar los errores de cada tarea sin tratar la cancelación como un error.
+- Llevar las estadísticas con estructuras seguras entre hilos.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="TaskManager.kt"
+import kotlinx.coroutines.*
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+data class Task(
+    val id: Int,
+    val name: String,
+    val duration: Long,
+    val shouldFail: Boolean = false
+)
+
+data class TaskResult(
+    val taskId: Int,
+    val success: Boolean,
+    val duration: Long,
+    val error: String? = null
+)
+
+class TaskManager {
+    private val scope = CoroutineScope(
+        Dispatchers.Default + 
+        SupervisorJob() + 
+        CoroutineName("TaskManager")
+    )
+    
+    private val runningTasks = ConcurrentHashMap<Int, Job>()
+    private val completedTasks = AtomicInteger(0)
+    private val failedTasks = AtomicInteger(0)
+    
+    fun submitTask(task: Task): Job {
+        val job = scope.launch {
+            try {
+                executeTask(task)
+            } catch (e: CancellationException) {
+                println("[Task ${task.id}] Cancelada")
+                throw e // La cancelación se vuelve a lanzar: no es un error
+            } catch (e: Exception) {
+                println("[Task ${task.id}] Error: ${e.message}")
+                failedTasks.incrementAndGet()
+            }
+        }
+        
+        runningTasks[task.id] = job
+        
+        // Se ejecuta al terminar la tarea, sea cual sea el motivo
+        job.invokeOnCompletion {
+            runningTasks.remove(task.id)
+        }
+        
+        return job
+    }
+    
+    private suspend fun executeTask(task: Task) {
+        println("[Task ${task.id}] ${task.name} iniciada")
+        val startTime = System.currentTimeMillis()
+        
+        var elapsed = 0L
+        while (elapsed < task.duration) {
+            currentCoroutineContext().ensureActive() // Verifica cancelación
+            delay(100)
+            elapsed += 100
+            
+            if (elapsed % 1000 == 0L) {
+                println("[Task ${task.id}] Progreso: ${elapsed}ms/${task.duration}ms")
+            }
+        }
+        
+        if (task.shouldFail) {
+            throw RuntimeException("Tarea configurada para fallar")
+        }
+        
+        val duration = System.currentTimeMillis() - startTime
+        completedTasks.incrementAndGet()
+        println("[Task ${task.id}] ${task.name} completada en ${duration}ms")
+    }
+    
+    fun cancelTask(taskId: Int) {
+        runningTasks[taskId]?.cancel()
+    }
+    
+    fun cancelAll() {
+        runningTasks.values.forEach { it.cancel() }
+    }
+    
+    fun getStats() = """
+        === Estadísticas ===
+        Tareas en ejecución: ${runningTasks.size}
+        Tareas completadas: ${completedTasks.get()}
+        Tareas fallidas: ${failedTasks.get()}
+    """.trimIndent()
+    
+    fun shutdown() {
+        scope.cancel()
+    }
+}
+
+fun main() = runBlocking {
+    val manager = TaskManager()
+    
+    // Enviar tareas
+    val tasks = listOf(
+        Task(1, "Tarea rápida", 2000),
+        Task(2, "Tarea media", 3000),
+        Task(3, "Tarea larga", 5000),
+        Task(4, "Tarea que falla", 2000, shouldFail = true),
+        Task(5, "Tarea a cancelar", 10000)
+    )
+    
+    val jobs = tasks.map { manager.submitTask(it) }
+    
+    // Cancelar tarea 5 después de 2 segundos
+    delay(2000)
+    println("\n>>> Cancelando tarea 5...")
+    manager.cancelTask(5)
+    
+    // Esperar a que terminen las demás (join no lanza excepciones si una tarea se cancela)
+    jobs.joinAll()
+    
+    delay(100) // Dar tiempo a que invokeOnCompletion quite la última tarea
+    println("\n${manager.getStats()}")
+    
+    manager.shutdown()
+}
+```
+
+**Explicación de la solución**
+
+El gestor tiene su propio `CoroutineScope`, y todas las tareas se lanzan en él. Esto permite controlarlas en grupo: `shutdown()` cancela el scope y, con él, todas las tareas que sigan en marcha. Cada parte del contexto tiene una función:
+
+- **`Dispatchers.Default`** ejecuta las tareas en un pool de hilos, de modo que avanzan a la vez sin depender del hilo de `main`.
+- **`SupervisorJob()`** es la clave para que el fallo de una tarea no afecte a las demás. Con un `Job` normal, la excepción de la tarea 4 cancelaría el scope y, con él, las tareas 1, 2, 3 y 5.
+- **`CoroutineName`** identifica las corrutinas del gestor si se depura el programa.
+
+Como las tareas se ejecutan en varios hilos del pool, las estadísticas usan `AtomicInteger` y la lista de tareas en ejecución, un `ConcurrentHashMap`. El `Job` que devuelve `launch` se guarda en ese mapa, y es lo que permite cancelar una tarea concreta por su identificador. `invokeOnCompletion` la quita del mapa cuando termina, ya sea porque acaba bien, porque falla o porque se cancela.
+
+La cancelación es **cooperativa**: `cancel()` solo marca la tarea como cancelada, y es la tarea quien debe detenerse. Aquí lo hace en cada vuelta del bucle, con `ensureActive()`, que lanza una `CancellationException` si la tarea se ha cancelado (`delay` también lo comprueba).
+
+Por eso, el bloque `try` distingue dos casos:
+
+- La **cancelación** se captura solo para mostrar un mensaje y se vuelve a lanzar con `throw e`. Si se "tragara", la corrutina terminaría como si nada y no quedaría marcada como cancelada.
+- **Cualquier otra excepción** es un fallo real: se registra y se cuenta, y la tarea termina sin propagar el error.
+
+El resultado esperado es: 3 tareas completadas, 1 fallida y 0 en ejecución. La tarea 5 no aparece en ninguna de las cifras porque se ha cancelado, no ha fallado.
+</details>

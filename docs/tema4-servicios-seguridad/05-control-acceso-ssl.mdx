@@ -3,6 +3,8 @@ sidebar_position: 5
 title: Control de Acceso y Sockets Seguros
 ---
 
+import Ejercicio04 from './_ejercicios/ejercicio-04.mdx';
+
 # Control de Acceso, Almacenamiento y Transmisión Segura
 
 En este apartado uniremos las piezas. Veremos cómo aplicar la seguridad para controlar quién accede a nuestro sistema y cómo proteger los datos mientras viajan por la red utilizando Sockets Seguros (SSL/TLS).
@@ -43,6 +45,18 @@ class ServicioSeguro {
     }
 }
 ```
+
+### Ejercicio: proteger una ruta con un token
+
+En este ejercicio, un servidor HTTP solo responde a los clientes que se autentican con un token.
+
+<div className="ejercicio">
+
+#### Ejercicio 4: Servidor HTTP con Control de Acceso (Token)
+
+<Ejercicio04 />
+
+</div>
 
 ## Sockets Seguros (SSL/TLS)
 

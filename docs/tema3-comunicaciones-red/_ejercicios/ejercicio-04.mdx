@@ -1,0 +1,117 @@
+**Enunciado:** Implementa un servidor de chat en el puerto 5003 al que se puedan conectar varios clientes a la vez. Cuando un cliente envía un mensaje, el servidor debe reenviarlo a **todos los demás** clientes conectados (no al que lo ha escrito). Cuando un cliente se desconecta, el servidor debe dejar de enviarle mensajes.
+
+Escribe también un cliente de consola que permita escribir mensajes y, **al mismo tiempo**, mostrar los mensajes que llegan de los demás.
+
+**Requisitos:**
+- El servidor mantiene una lista con los canales de salida de los clientes conectados.
+- Proteger la lista con `synchronized`, ya que la usan varios hilos a la vez.
+- Quitar a cada cliente de la lista al desconectarse.
+- En el cliente, usar un hilo para recibir mensajes mientras el hilo principal lee del teclado.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorChat.kt"
+import java.net.ServerSocket
+import java.net.Socket
+import java.io.PrintWriter
+import java.util.Scanner
+import kotlin.concurrent.thread
+
+val clientes = ArrayList<PrintWriter>() // Compartida por todos los hilos
+
+fun main() {
+    val serverSocket = ServerSocket(5003)
+    println("Servidor de Chat iniciado en puerto 5003...")
+
+    while (true) {
+        val clientSocket = serverSocket.accept()
+        val writer = PrintWriter(clientSocket.getOutputStream(), true)
+        
+        synchronized(clientes) {
+            clientes.add(writer)
+        }
+        
+        thread {
+            try {
+                val scanner = Scanner(clientSocket.getInputStream())
+                while (scanner.hasNextLine()) {
+                    val mensaje = scanner.nextLine()
+                    println("Difundiendo: $mensaje")
+                    broadcast(mensaje, writer)
+                }
+            } catch (e: Exception) {
+                // Cliente desconectado
+            } finally {
+                synchronized(clientes) {
+                    clientes.remove(writer)
+                }
+                clientSocket.close()
+            }
+        }
+    }
+}
+
+// Envía el mensaje a todos los clientes menos al que lo ha escrito
+fun broadcast(mensaje: String, origen: PrintWriter) {
+    synchronized(clientes) {
+        for (writer in clientes) {
+            if (writer != origen) {
+                writer.println(mensaje)
+            }
+        }
+    }
+}
+```
+
+```kotlin title="ClienteChat.kt"
+import java.net.Socket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+import kotlin.concurrent.thread
+
+fun main() {
+    val socket = Socket("localhost", 5003)
+    val output = PrintWriter(socket.getOutputStream(), true)
+    val input = BufferedReader(InputStreamReader(socket.getInputStream()))
+    
+    println("Conectado al chat. Escribe tus mensajes:")
+    
+    // Hilo para recibir mensajes
+    thread {
+        try {
+            var mensaje: String?
+            while (input.readLine().also { mensaje = it } != null) {
+                println("\nMensaje: $mensaje")
+                print("> ")
+            }
+        } catch (e: Exception) {
+            println("Desconectado del servidor.")
+        }
+    }
+    
+    // Hilo principal para enviar mensajes
+    val scanner = java.util.Scanner(System.`in`)
+    while (scanner.hasNextLine()) {
+        val mensaje = scanner.nextLine()
+        output.println(mensaje)
+        print("> ")
+    }
+    
+    socket.close()
+}
+```
+
+**Explicación de la solución**
+
+A diferencia del ejercicio anterior, los hilos del servidor ya no son independientes: todos necesitan acceder a la lista de clientes, que es un **recurso compartido**. La lista se modifica cuando un cliente se conecta (en el hilo principal) o se desconecta (en su hilo), y se recorre cada vez que alguien envía un mensaje (en el hilo de quien escribe). Si un hilo añadiera un cliente mientras otro recorre la lista, el recorrido fallaría con una `ConcurrentModificationException`. Por eso, todos los accesos a la lista están en un bloque `synchronized(clientes)`: usan el mismo objeto como bloqueo, así que nunca se ejecutan dos a la vez.
+
+La lista guarda el `PrintWriter` de cada cliente, que es justo lo que se necesita para enviarle mensajes. El hilo de cada cliente lo usa también para identificarse: `broadcast` recibe el `writer` de quien envía el mensaje y se lo salta, de modo que nadie recibe sus propios mensajes.
+
+Cuando un cliente se desconecta, `hasNextLine()` devuelve `false` y el hilo termina su bucle. El bloque `finally` lo quita de la lista y cierra su socket. Sin ese paso, el servidor seguiría intentando enviarle mensajes.
+
+En el cliente hay dos tareas que tienen que ocurrir a la vez: esperar a que el usuario escriba y esperar mensajes del servidor. Las dos se bloquean (`nextLine()` y `readLine()`), así que no pueden estar en el mismo hilo: mientras esperara al teclado, no se mostrarían los mensajes que llegan. Por eso, un hilo secundario se dedica a recibir y el principal, a enviar.
+
+Para un chat con muchos usuarios, una alternativa a la lista sincronizada es `CopyOnWriteArrayList`, pensada precisamente para colecciones que se recorren mucho más de lo que se modifican.
+</details>

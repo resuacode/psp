@@ -1,0 +1,49 @@
+**Enunciado:** Utiliza la clase `java.net.http.HttpClient` (disponible desde Java 11) para hacer una petición GET a la API pública `https://jsonplaceholder.typicode.com/todos/1` y mostrar el código de estado y el JSON que devuelve. Después, cambia la URL por `https://jsonplaceholder.typicode.com/todos/9999`, que no existe, y comprueba qué código de estado se obtiene.
+
+**Requisitos:**
+- Construir la petición con `HttpRequest.newBuilder()`.
+- Recibir el cuerpo de la respuesta como un `String`.
+- Mostrar el código de estado y el cuerpo de la respuesta.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ClienteAPI.kt"
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+
+fun main() {
+    val client = HttpClient.newHttpClient() // Se puede reutilizar para muchas peticiones
+    
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://jsonplaceholder.typicode.com/todos/1"))
+        .GET()
+        .build()
+
+    println("Enviando petición...")
+    
+    // send() bloquea hasta recibir la respuesta; ofString() lee el cuerpo como texto
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    
+    println("Código de estado: ${response.statusCode()}")
+    println("Cuerpo de la respuesta:")
+    println(response.body())
+}
+```
+
+**Explicación de la solución**
+
+Compara esta solución con el cliente HTTP manual del Tema 3: allí había que abrir el socket, escribir cada cabecera, recordar la línea vacía y leer la respuesta línea a línea. `HttpClient` hace todo eso por nosotros, y además usa HTTPS sin que tengamos que configurar nada: la URL empieza por `https://` y el cliente se encarga de la conexión cifrada y de comprobar el certificado del servidor.
+
+El código tiene tres piezas:
+
+- **`HttpClient`** es el objeto que envía las peticiones. Se crea una vez y se puede reutilizar para todas, lo cual permite aprovechar las conexiones abiertas.
+- **`HttpRequest`** describe la petición: la URL, el método y, si hiciera falta, las cabeceras o el cuerpo. Se construye con un *builder* encadenando métodos y terminando con `build()`.
+- **`BodyHandlers.ofString()`** indica cómo queremos recibir el cuerpo de la respuesta. Hay otros, como `ofFile()` para guardarlo directamente en un fichero.
+
+`send()` es **síncrono**: bloquea el hilo hasta que llega la respuesta. Es lo más sencillo en un programa de consola. En una aplicación con interfaz gráfica o en un servidor, se usaría `sendAsync()`, que devuelve un `CompletableFuture` y no bloquea el hilo.
+
+Con la URL `todos/9999`, verás el código **404** y un cuerpo vacío (`{}`). Es importante darse cuenta de que `send()` no lanza ninguna excepción en ese caso: para `HttpClient`, la petición ha funcionado, porque el servidor ha respondido. Es responsabilidad de nuestro programa comprobar `statusCode()` antes de usar el cuerpo. Las excepciones se reservan para los fallos de comunicación, como no tener conexión a internet.
+</details>

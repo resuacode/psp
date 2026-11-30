@@ -1,0 +1,70 @@
+**Enunciado:** Crea un servidor HTTP, en el puerto 8000, que proteja la ruta `/secreto` con un token:
+
+- Si la petición incluye la cabecera `Authorization: Bearer 12345`, el servidor responde con información secreta y el código **200**.
+- Si no incluye la cabecera o el token es incorrecto, responde con `Acceso Denegado` y el código **401 Unauthorized**.
+
+Pruébalo con `curl` en los dos casos (con `-i` se muestran también el código y las cabeceras de la respuesta):
+
+```bash
+curl -i http://localhost:8000/secreto
+curl -i -H "Authorization: Bearer 12345" http://localhost:8000/secreto
+```
+
+**Requisitos:**
+- Usar `com.sun.net.httpserver.HttpServer`.
+- Leer la cabecera `Authorization` de la petición.
+- Indicar la longitud de la respuesta en bytes, ya que el texto contiene caracteres especiales.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ServidorProtegido.kt"
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+
+fun main() {
+    val server = HttpServer.create(InetSocketAddress(8000), 0)
+    
+    server.createContext("/secreto") { exchange ->
+        // Leer cabeceras
+        val authHeader = exchange.requestHeaders.getFirst("Authorization")
+        
+        val respuesta: String
+        val codigo: Int
+        
+        if (authHeader == "Bearer 12345") {
+            codigo = 200
+            respuesta = "¡ACCESO CONCEDIDO! El código nuclear es 0000."
+        } else {
+            // 401: no se ha podido autenticar al cliente.
+            // (403 Forbidden se usa cuando el cliente SÍ está autenticado pero no tiene permiso)
+            codigo = 401
+            exchange.responseHeaders.add("WWW-Authenticate", "Bearer")
+            respuesta = "ACCESO DENEGADO. Token inválido o ausente."
+        }
+        
+        // La longitud debe ir en BYTES, no en caracteres ("¡" ocupa 2 bytes en UTF-8)
+        val bytes = respuesta.toByteArray()
+        exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
+        exchange.sendResponseHeaders(codigo, bytes.size.toLong())
+        exchange.responseBody.use { it.write(bytes) }
+    }
+    
+    println("Servidor protegido escuchando en puerto 8000...")
+    server.start()
+}
+```
+
+**Explicación de la solución**
+
+`createContext("/secreto")` asocia la ruta con el código que la atiende, que recibe un `exchange` con todo lo relativo a la petición y la respuesta. El servidor lee la cabecera `Authorization` con `getFirst`, que devuelve `null` si no se ha enviado. Como `null` no es igual a `"Bearer 12345"`, ese caso cae en el `else` sin necesidad de tratarlo aparte: cualquier petición que no traiga exactamente el token correcto se deniega. Es el principio de "por defecto, denegar".
+
+Los códigos de estado tienen un significado preciso, y conviene usar el correcto:
+
+- **401 Unauthorized** significa que el servidor no sabe quién eres: no has enviado credenciales o no son válidas. Por eso, se acompaña de la cabecera `WWW-Authenticate`, que indica al cliente cómo debe autenticarse.
+- **403 Forbidden** significa que el servidor sí sabe quién eres, pero no tienes permiso. Sería el caso de un token válido de un usuario sin el rol necesario.
+
+La respuesta se envía en tres pasos, en este orden: las cabeceras, con `sendResponseHeaders` (que incluye el código y la longitud del cuerpo), y después el cuerpo. La longitud se calcula sobre los bytes del texto, no sobre sus caracteres, porque en UTF-8 la `¡` y las letras con tilde ocupan dos bytes. Si se indicara la longitud en caracteres, el cliente recibiría la respuesta cortada. `use` cierra el flujo al terminar, y es lo que indica que la respuesta se ha completado.
+
+Este ejercicio es un ejemplo para entender el mecanismo, pero no sería seguro en un caso real, por dos motivos: el token está escrito en el código y viaja sin cifrar, ya que el servidor usa HTTP. En producción, el token se generaría para cada usuario al iniciar sesión y la comunicación iría por HTTPS, de modo que nadie pudiera leerlo por el camino.
+</details>

@@ -1,0 +1,89 @@
+**Enunciado:** Simula un banco con dos cuentas (número 1 y número 2) con 1000 € cada una y dos hilos que hacen transferencias entre ellas al mismo tiempo: el primero transfiere 100 € de la cuenta 1 a la 2 cinco veces, y el segundo, 50 € de la cuenta 2 a la 1 otras cinco. Cada transferencia debe bloquear las dos cuentas mientras mueve el dinero.
+
+Si cada hilo bloquea primero su cuenta de origen, el programa puede quedarse colgado para siempre en un interbloqueo. Implementa la función de transferencia de forma que esto no pueda ocurrir y muestra al final los saldos de las dos cuentas y la suma total, que debe seguir siendo 2000 €.
+
+**Requisitos:**
+- Una clase `Account` con número, saldo y su propio `ReentrantLock`.
+- Una función `transfer(from, to, amount)` que solo transfiera si hay saldo suficiente.
+- Evitar el interbloqueo adquiriendo siempre los locks en el mismo orden (por número de cuenta).
+- Añadir una pequeña pausa mientras se tiene el primer lock, para que el interbloqueo fuera muy probable si no se ordenaran.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="BankTransfer.kt"
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+data class Account(val id: Int, var balance: Double) {
+    val lock = ReentrantLock()
+}
+
+fun transfer(from: Account, to: Account, amount: Double) {
+    // Ordenar locks por ID para evitar deadlock
+    val (first, second) = if (from.id < to.id) {
+        Pair(from, to)
+    } else {
+        Pair(to, from)
+    }
+    
+    first.lock.withLock {
+        Thread.sleep(10) // Simula procesamiento
+        second.lock.withLock {
+            if (from.balance >= amount) {
+                from.balance -= amount
+                to.balance += amount
+                println("[${Thread.currentThread().name}] Transferencia: " +
+                        "$amount de cuenta ${from.id} a ${to.id}")
+            }
+        }
+    }
+}
+
+fun main() {
+    val account1 = Account(1, 1000.0)
+    val account2 = Account(2, 1000.0)
+    
+    val t1 = Thread {
+        repeat(5) {
+            transfer(account1, account2, 100.0)
+            Thread.sleep(50)
+        }
+    }
+    
+    val t2 = Thread {
+        repeat(5) {
+            transfer(account2, account1, 50.0)
+            Thread.sleep(50)
+        }
+    }
+    
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    
+    println("\n=== Saldos finales ===")
+    println("Cuenta 1: ${account1.balance}")
+    println("Cuenta 2: ${account2.balance}")
+    println("Total: ${account1.balance + account2.balance}")
+}
+```
+
+**Explicación de la solución**
+
+Para ver por qué hace falta ordenar los locks, imagina la versión ingenua, en la que cada transferencia bloquea primero `from` y después `to`:
+
+1. El hilo 1 bloquea la cuenta 1 y se pone a "procesar" con el `sleep(10)`.
+2. Mientras tanto, el hilo 2 bloquea la cuenta 2.
+3. El hilo 1 intenta bloquear la cuenta 2, que tiene el hilo 2, y espera.
+4. El hilo 2 intenta bloquear la cuenta 1, que tiene el hilo 1, y espera.
+
+Ninguno suelta lo que tiene, de modo que los dos se quedan esperando para siempre: se cumplen las cuatro condiciones de Coffman.
+
+La solución rompe la **espera circular** con un criterio que comparten todos los hilos: bloquear siempre primero la cuenta con el número más bajo. Así, tanto la transferencia de 1 a 2 como la de 2 a 1 empiezan por la cuenta 1. El hilo que la consigue puede continuar y coger la cuenta 2, y el otro espera sin retener nada, de forma que es imposible que se forme un ciclo. Fíjate en que el orden de los locks no cambia el sentido de la transferencia: el dinero sigue saliendo de `from` y entrando en `to`.
+
+La comprobación del saldo se hace **dentro** de los dos locks. Si se comprobara antes, otro hilo podría retirar dinero entre la comprobación y la resta. `withLock` libera el lock al salir del bloque, incluso si se produce una excepción.
+
+El resultado final es siempre el mismo: la cuenta 1 queda con 750 €, la 2 con 1250 € y el total sigue siendo 2000 €, lo que demuestra que no se ha perdido ni creado dinero. Para comprobar que el orden es lo que evita el problema, prueba a bloquear directamente `from` y después `to`: lo normal es que el programa se quede colgado en la primera transferencia.
+</details>

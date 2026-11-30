@@ -3,6 +3,9 @@ sidebar_position: 4
 title: Programación Segura y Criptografía
 ---
 
+import Ejercicio01 from './_ejercicios/ejercicio-01.mdx';
+import Ejercicio02 from './_ejercicios/ejercicio-02.mdx';
+
 # Fundamentos de la Programación Segura y Criptografía
 
 La seguridad no es una característica que se añade al final del desarrollo ("una capa extra"), sino que debe integrarse desde el diseño (**Security by Design**). Igual que en un edificio no se pueden añadir los cimientos cuando ya está construido, decisiones como dónde se guardan las contraseñas son muy difíciles de cambiar cuando la aplicación ya tiene usuarios. En este apartado exploraremos los conceptos clave para proteger la información y la integridad de nuestros servicios.
@@ -115,6 +118,18 @@ fun main() {
 `Cipher.getInstance("AES")` utiliza por defecto el modo **ECB**, que es inseguro: bloques de texto iguales producen bloques cifrados iguales y se pueden ver patrones de los datos originales. Usaremos siempre **`AES/GCM/NoPadding`**, que además de cifrar incluye una etiqueta de autenticación: si alguien modifica el mensaje cifrado, al descifrar se lanza una `AEADBadTagException`.
 :::
 
+### Ejercicio: cifrar y descifrar con AES-GCM
+
+Este ejercicio pone en práctica el cifrado simétrico, prestando especial atención al IV y a la detección de modificaciones.
+
+<div className="ejercicio">
+
+#### Ejercicio 2: Cifrado Simétrico de Texto (AES-GCM)
+
+<Ejercicio02 />
+
+</div>
+
 ### 3. Cifrado Asimétrico (Clave Pública)
 
 Utiliza un par de claves matemáticas relacionadas:
@@ -205,3 +220,16 @@ fun login(password: String): Boolean {
 }
 
 ```
+
+### Ejercicio: guardar contraseñas de forma segura
+
+Este ejercicio implementa el registro y el inicio de sesión del pseudocódigo anterior con PBKDF2.
+
+<div className="ejercicio">
+
+#### Ejercicio 1: Hashing de Contraseñas con Salt (PBKDF2)
+
+<Ejercicio01 />
+
+</div>
+

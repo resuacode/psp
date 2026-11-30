@@ -1,0 +1,90 @@
+**Enunciado:** Implementa una clase `ReactiveCounter` con un contador que se pueda observar desde varias corrutinas usando un `StateFlow`. Desde fuera de la clase, el contador solo se podrá leer y observar, y para cambiarlo habrá que usar sus métodos `increment()`, `decrement()` y `reset()`.
+
+Después, crea en un programa:
+- Un observador que muestre todos los cambios del contador.
+- Otro observador que solo avise cuando el contador sea múltiplo de 5.
+- Una corrutina controladora que incremente el contador 15 veces y después lo decremente 10 veces, con una pausa de 200 ms entre cambios.
+
+Cuando termine la controladora, el programa debe finalizar.
+
+**Requisitos:**
+- Usar un `MutableStateFlow` privado y exponer un `StateFlow` de solo lectura.
+- Usar el operador `filter` en el segundo observador.
+- Asegurarse de que el programa termina, teniendo en cuenta que los observadores de un `StateFlow` nunca terminan solos.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ReactiveCounter.kt"
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class ReactiveCounter {
+    private val _count = MutableStateFlow(0)              // Solo la clase puede modificarlo
+    val count: StateFlow<Int> = _count.asStateFlow()      // Desde fuera, solo lectura
+    
+    fun increment() {
+        _count.value++
+    }
+    
+    fun decrement() {
+        _count.value--
+    }
+    
+    fun reset() {
+        _count.value = 0
+    }
+}
+
+fun main() = runBlocking {
+    val counter = ReactiveCounter()
+    
+    // Observador 1: Muestra todos los cambios
+    launch(CoroutineName("Observer-1")) {
+        counter.count.collect { value ->
+            println("[Observer-1] Contador: $value")
+        }
+    }
+    
+    // Observador 2: Reacciona a valores específicos
+    launch(CoroutineName("Observer-2")) {
+        counter.count
+            .filter { it % 5 == 0 }
+            .collect { value ->
+                println("[Observer-2] ¡Múltiplo de 5 alcanzado! $value")
+            }
+    }
+    
+    // Controlador: Modifica el contador
+    val controller = launch(CoroutineName("Controller")) {
+        delay(100)
+        repeat(15) {
+            counter.increment()
+            delay(200)
+        }
+        delay(500)
+        repeat(10) {
+            counter.decrement()
+            delay(200)
+        }
+    }
+    
+    controller.join() // Esperar a que el controlador termine
+    delay(100)        // Dar tiempo a los observadores a procesar el último valor
+
+    // Los observadores de un StateFlow nunca terminan por sí solos:
+    // hay que cancelarlos para que runBlocking pueda finalizar
+    coroutineContext.cancelChildren()
+}
+```
+
+**Explicación de la solución**
+
+La clase sigue el patrón habitual para exponer un estado: `_count` es un `MutableStateFlow` privado y `count` es la versión de solo lectura que ven los demás. Así, nadie puede cambiar el valor sin pasar por los métodos de la clase, igual que ocurre con un atributo privado y sus métodos.
+
+Cuando el controlador cambia `value`, el `StateFlow` emite el nuevo valor a todos los que lo están observando, sin que el controlador tenga que saber quiénes son. Los observadores no preguntan periódicamente cuál es el valor, sino que reaccionan cuando cambia. Fíjate en que los dos observadores muestran el 0 al empezar: un `StateFlow` siempre tiene un valor, y entrega el actual a quien empieza a observarlo.
+
+El segundo observador aplica `filter` sobre el mismo `StateFlow`, así que solo recibe los múltiplos de 5: 0, 5, 10 y 15 al subir, y 10 y 5 al bajar. Es la ventaja de que el estado sea un Flow: cada observador puede quedarse solo con lo que le interesa usando los operadores que ya conoces.
+
+La parte más delicada es **terminar el programa**. `collect` sobre un `StateFlow` no termina nunca, porque el estado siempre puede volver a cambiar. Como `runBlocking` espera a todas sus corrutinas hijas, si no se cancelaran los observadores, el programa no acabaría nunca. Por eso, al final se espera a la controladora, se deja un momento para que los observadores muestren el último valor y se cancelan con `cancelChildren()`. En una aplicación real, los observadores se cancelarían, por ejemplo, al cerrar la pantalla que muestra el contador.
+</details>

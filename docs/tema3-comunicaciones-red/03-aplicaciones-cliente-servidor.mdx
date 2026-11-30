@@ -3,6 +3,13 @@ sidebar_position: 3
 title: Aplicaciones Cliente/Servidor con Sockets
 ---
 
+import Ejercicio01 from './_ejercicios/ejercicio-01.mdx';
+import Ejercicio02 from './_ejercicios/ejercicio-02.mdx';
+import Ejercicio03 from './_ejercicios/ejercicio-03.mdx';
+import Ejercicio04 from './_ejercicios/ejercicio-04.mdx';
+import Ejercicio05 from './_ejercicios/ejercicio-05.mdx';
+import Ejercicio06 from './_ejercicios/ejercicio-06.mdx';
+
 # Programación de Aplicaciones Cliente/Servidor con Sockets
 
 En este apartado entraremos en la práctica desarrollando aplicaciones que se comunican a través de la red. Veremos cómo implementar tanto clientes como servidores utilizando los protocolos TCP y UDP en Kotlin.
@@ -119,6 +126,42 @@ fun main() {
 }
 ```
 
+### Ejercicios: cliente y servidor TCP
+
+Estos ejercicios practican la conversación entre un cliente y un servidor TCP: con texto, con datos binarios y con un protocolo real como HTTP.
+
+<div className="ejercicio">
+
+#### Ejercicio 1: Servidor de Eco TCP (Básico)
+
+<Ejercicio01 />
+
+</div>
+
+<div className="ejercicio">
+
+#### Ejercicio 5: Transferencia de Archivos (Binario)
+
+<Ejercicio05 />
+
+</div>
+
+<div className="ejercicio">
+
+#### Ejercicio 6: Cliente HTTP Manual
+
+<Ejercicio06 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 1: Agenda telefónica por TCP](./01-index.mdx#ejercicio-extra-1-agenda-telefónica-por-tcp)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
+
 ## Sockets UDP (Sin Conexión)
 
 UDP funciona enviando paquetes independientes (datagramas). No hay un canal permanente ni garantía de entrega. Usamos `DatagramSocket` y `DatagramPacket`.
@@ -199,6 +242,26 @@ fun main() {
     }
 }
 ```
+
+### Ejercicio: cliente y servidor UDP
+
+En este ejercicio, el servidor responde a cada datagrama sin mantener ninguna conexión con el cliente.
+
+<div className="ejercicio">
+
+#### Ejercicio 2: Servidor de Hora UDP
+
+<Ejercicio02 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 2: Estaciones de calidad del aire por UDP](./01-index.mdx#ejercicio-extra-2-estaciones-de-calidad-del-aire-por-udp)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ## Servidores Concurrentes (Multihilo)
 
@@ -285,6 +348,34 @@ fun main() {
     }
 }
 ```
+
+### Ejercicios: servidores multihilo
+
+En el primer ejercicio, cada cliente se atiende en su propio hilo sin compartir nada; en el segundo, los hilos comparten la lista de clientes conectados.
+
+<div className="ejercicio">
+
+#### Ejercicio 3: Servidor TCP Multihilo (Adivina el número)
+
+<Ejercicio03 />
+
+</div>
+
+<div className="ejercicio">
+
+#### Ejercicio 4: Chat Grupal (Broadcast)
+
+<Ejercicio04 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 3: Subasta en directo](./01-index.mdx#ejercicio-extra-3-subasta-en-directo)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ### Servidores Concurrentes con Hilos Virtuales (Java 21+)
 
@@ -373,3 +464,16 @@ suspend fun manejarClienteCorrutina(socket: Socket) = withContext(Dispatchers.IO
 :::tip Nota sobre Bloqueo
 En el ejemplo anterior, aunque usamos corrutinas, las llamadas a `input.readLine()` siguen siendo bloqueantes porque `java.net.Socket` es una API bloqueante. Sin embargo, al ejecutarlo en `Dispatchers.IO`, el hilo que se bloquea es uno del pool de IO, no el hilo principal. Para una solución totalmente no bloqueante, en la que la corrutina se suspenda de verdad mientras espera datos, se deberían usar librerías como **Ktor** (en el Tema 4 veremos un servidor con sockets de Ktor) o **Java NIO**, pero para aprender los conceptos básicos, envolver sockets clásicos en corrutinas es un excelente primer paso.
 :::
+
+### Para repasar todo el tema
+
+Cuando hayas terminado el tema, este ejercicio extra combina TCP, UDP y varios clientes a la vez en un mismo sistema.
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 4: ParkNet, aparcamiento inteligente](./01-index.mdx#ejercicio-extra-4-parknet-aparcamiento-inteligente)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
+

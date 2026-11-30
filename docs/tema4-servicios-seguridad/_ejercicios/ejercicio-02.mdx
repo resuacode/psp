@@ -1,0 +1,73 @@
+**Enunciado:** Implementa dos funciones, `cifrar(texto, clave)` y `descifrar(datos, clave)`, que cifren y descifren una frase con AES en modo GCM. El resultado de `cifrar` debe contener todo lo necesario para descifrarlo después, salvo la clave. En `main`, genera una clave, cifra una frase y muestra el mensaje original, el cifrado (en Base64, para que se pueda leer) y el descifrado.
+
+Después, prueba a cifrar dos veces la misma frase: ¿obtienes el mismo resultado? Y prueba a cambiar un byte de los datos cifrados antes de descifrarlos: ¿qué ocurre?
+
+**Requisitos:**
+- Generar una clave AES de 256 bits con `KeyGenerator`.
+- Usar `AES/GCM/NoPadding` con un vector de inicialización (IV) aleatorio de 12 bytes, distinto en cada cifrado.
+- Guardar el IV junto al texto cifrado.
+
+:::warning No usar `Cipher.getInstance("AES")`
+Si solo indicamos `"AES"`, Java utiliza por defecto el modo **ECB**, que cifra cada bloque de 16 bytes de forma independiente: dos bloques iguales producen el mismo resultado cifrado, lo que deja ver patrones de los datos originales. Hay que indicar siempre el modo completo. **GCM** es el recomendado, porque además de cifrar detecta si el mensaje ha sido manipulado (cifrado autenticado).
+:::
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="CifradoAES.kt"
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+const val IV_BYTES = 12
+const val TAG_BITS = 128
+
+fun cifrar(texto: String, clave: SecretKey): ByteArray {
+    val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) } // IV nuevo en cada cifrado
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, clave, GCMParameterSpec(TAG_BITS, iv))
+    // El IV no es secreto: lo guardamos delante del texto cifrado para poder descifrar
+    return iv + cipher.doFinal(texto.toByteArray())
+}
+
+fun descifrar(datos: ByteArray, clave: SecretKey): String {
+    val iv = datos.copyOfRange(0, IV_BYTES)
+    val cifrado = datos.copyOfRange(IV_BYTES, datos.size)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, clave, GCMParameterSpec(TAG_BITS, iv))
+    return String(cipher.doFinal(cifrado)) // Lanza AEADBadTagException si los datos se han alterado
+}
+
+fun main() {
+    val mensajeOriginal = "Este es un mensaje ultra secreto"
+    println("Original: $mensajeOriginal")
+
+    // 1. Generar Clave
+    val keyGen = KeyGenerator.getInstance("AES")
+    keyGen.init(256)
+    val secretKey = keyGen.generateKey()
+
+    // 2. Cifrar
+    val datosCifrados = cifrar(mensajeOriginal, secretKey)
+    println("Cifrado (Base64): ${Base64.getEncoder().encodeToString(datosCifrados)}")
+
+    // 3. Descifrar
+    println("Descifrado: ${descifrar(datosCifrados, secretKey)}")
+}
+```
+
+**Explicación de la solución**
+
+AES es un cifrado **simétrico**: la misma clave sirve para cifrar y para descifrar. Por eso, ambas funciones reciben la misma `SecretKey`, y quien no la tenga no puede recuperar el mensaje.
+
+Lo más importante del ejercicio es el **IV** (vector de inicialización). Es un valor aleatorio que se genera de nuevo en cada cifrado. Gracias a él, cifrar dos veces la misma frase con la misma clave da resultados distintos, y quien observe los datos cifrados no puede saber si dos mensajes son iguales. En GCM, además, reutilizar un IV con la misma clave es muy grave, porque permitiría recuperar información de los mensajes.
+
+El IV no es secreto, pero hace falta para descifrar. Por eso, `cifrar` lo coloca al principio del resultado (`iv + ...`), y `descifrar` lo separa de nuevo: sabe que son los 12 primeros bytes porque ambas funciones usan la misma constante. Es un pequeño protocolo entre las dos funciones, igual que el formato de los mensajes entre un cliente y un servidor.
+
+GCM es un **cifrado autenticado**: además del texto cifrado, añade una etiqueta de 16 bytes (los 128 bits de `TAG_BITS`) que depende de todo el contenido. Por eso, el resultado ocupa 12 bytes de IV, más la longitud del texto, más 16 de la etiqueta. Si alguien modifica un solo byte, la etiqueta deja de coincidir y `doFinal` lanza una `AEADBadTagException` en lugar de devolver un texto alterado. Es lo que verás si haces la prueba del enunciado.
+
+`NoPadding` indica que no se añade relleno: en GCM no hace falta, porque cifra los datos como un flujo, sin necesidad de completar bloques de 16 bytes. Por último, el resultado se muestra en Base64 porque los bytes cifrados no son texto legible: muchos no corresponden a ningún carácter.
+</details>

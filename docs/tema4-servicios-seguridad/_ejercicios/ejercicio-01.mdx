@@ -1,0 +1,95 @@
+**Enunciado:** Crea un programa que simule el registro y el inicio de sesión de un usuario sin guardar nunca su contraseña:
+
+1. **Registro:** pide una contraseña, genera un *salt* aleatorio, calcula el hash de la contraseña con **PBKDF2** usando ese salt y muestra los dos valores que se guardarían en la base de datos (en Base64).
+2. **Inicio de sesión:** pide de nuevo la contraseña, recalcula el hash con el salt guardado y muestra `Acceso CONCEDIDO` si coincide con el hash guardado, o `Acceso DENEGADO` si no.
+
+Prueba a registrar la misma contraseña dos veces seguidas: ¿se obtiene el mismo hash?
+
+**Requisitos:**
+- Usar `SecretKeyFactory` con el algoritmo `PBKDF2WithHmacSHA256` y 600.000 iteraciones.
+- Usar `SecureRandom` para generar un salt de 16 bytes.
+- Comparar los hashes con `MessageDigest.isEqual()` (comparación en tiempo constante).
+
+:::tip ¿Por qué no basta con SHA-256?
+SHA-256 está diseñado para ser **rápido**, y eso es un problema para las contraseñas: una tarjeta gráfica puede calcular miles de millones de hashes SHA-256 por segundo, lo que permite probar contraseñas por fuerza bruta. PBKDF2, BCrypt o Argon2 son funciones **deliberadamente lentas** (aplican el hash miles de veces), lo que hace inviable ese ataque. OWASP recomienda al menos 600.000 iteraciones para PBKDF2-HMAC-SHA256.
+:::
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="PasswordHasher.kt"
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.Scanner
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+data class UsuarioDB(val salt: String, val hash: String)
+
+const val ITERACIONES = 600_000
+const val LONGITUD_HASH_BITS = 256
+
+fun main() {
+    val scanner = Scanner(System.`in`)
+    
+    // --- FASE DE REGISTRO ---
+    println("=== REGISTRO ===")
+    println("Introduce tu nueva contraseña:")
+    val passwordRegistro = scanner.nextLine()
+    
+    // 1. Generar Salt
+    val saltBytes = ByteArray(16)
+    SecureRandom().nextBytes(saltBytes)
+    
+    // 2. Hashear
+    val hashBytes = hashear(passwordRegistro, saltBytes)
+    
+    // Simular guardado en BD (en Base64 para poder guardarlo como texto)
+    val encoder = Base64.getEncoder()
+    val usuarioGuardado = UsuarioDB(encoder.encodeToString(saltBytes), encoder.encodeToString(hashBytes))
+    println("Usuario registrado. Guardado en BD -> Salt: ${usuarioGuardado.salt}, Hash: ${usuarioGuardado.hash}")
+    
+    // --- FASE DE LOGIN ---
+    println("\n=== LOGIN ===")
+    println("Introduce tu contraseña para entrar:")
+    val passwordLogin = scanner.nextLine()
+    
+    // 3. Verificar: recalcular el hash con el MISMO salt
+    val decoder = Base64.getDecoder()
+    val hashIntento = hashear(passwordLogin, decoder.decode(usuarioGuardado.salt))
+    val hashGuardado = decoder.decode(usuarioGuardado.hash)
+    
+    // MessageDigest.isEqual compara en tiempo constante (evita ataques de temporización)
+    if (MessageDigest.isEqual(hashIntento, hashGuardado)) {
+        println("¡Acceso CONCEDIDO!")
+    } else {
+        println("¡Acceso DENEGADO!")
+    }
+}
+
+fun hashear(password: String, salt: ByteArray): ByteArray {
+    val spec = PBEKeySpec(password.toCharArray(), salt, ITERACIONES, LONGITUD_HASH_BITS)
+    try {
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        return factory.generateSecret(spec).encoded
+    } finally {
+        spec.clearPassword() // Borrar la contraseña de memoria lo antes posible
+    }
+}
+```
+
+**Explicación de la solución**
+
+La idea clave es que **la contraseña nunca se guarda**, ni siquiera cifrada. Se guarda su hash, y para comprobar un inicio de sesión se calcula el hash de lo que escribe el usuario y se compara con el guardado. Como un hash no se puede invertir, aunque alguien robe la base de datos, no obtiene las contraseñas.
+
+Cada parte de la solución tiene un motivo:
+
+- **El salt** es un valor aleatorio distinto para cada usuario, que se mezcla con la contraseña antes de calcular el hash. Por eso, si registras la misma contraseña dos veces, obtienes hashes distintos: cambia el salt. Así, dos usuarios con la misma contraseña no tienen el mismo hash, y un atacante no puede usar tablas de hashes ya calculadas. El salt no es secreto: se guarda junto al hash, porque hace falta para verificar.
+- **`SecureRandom`** genera valores impredecibles, aptos para criptografía. `Random` no sirve, porque sus valores se pueden predecir.
+- **PBKDF2 con 600.000 iteraciones** hace que calcular un hash tarde una fracción de segundo. Para un usuario no supone nada, pero, para un atacante que quiere probar miles de millones de contraseñas, lo vuelve inviable. Lo notarás al ejecutar el programa: cada paso tarda un momento.
+- **Base64** convierte los bytes del salt y del hash en texto, para poder guardarlos en un campo de texto de una base de datos.
+- **`MessageDigest.isEqual`** compara los dos hashes tardando siempre lo mismo. Una comparación normal se detiene en el primer byte distinto, y midiendo el tiempo de respuesta, un atacante podría deducir cuántos bytes ha acertado.
+
+`hashear` borra la contraseña de la memoria con `clearPassword()` en un `finally`, para que no quede en ella más tiempo del necesario. Por eso, `PBEKeySpec` recibe la contraseña como un `CharArray`, que se puede borrar, y no como un `String`, que es inmutable.
+</details>

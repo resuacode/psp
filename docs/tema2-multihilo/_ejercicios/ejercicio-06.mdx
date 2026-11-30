@@ -1,0 +1,58 @@
+**Enunciado:** Escribe un programa que simule la descarga de datos de 3 URLs, cada una de las cuales tarda entre 1 y 3 segundos. Primero, descárgalas **una detrás de otra** y mide el tiempo; después, descárgalas **a la vez** con corrutinas y vuelve a medirlo. Al final, muestra cuánto más rápida ha sido la versión concurrente, en porcentaje.
+
+**Requisitos:**
+- Simular cada descarga con una función `suspend` que use `delay`.
+- Usar `async` para lanzar las descargas concurrentes y `awaitAll()` para obtener los resultados.
+- Medir los tiempos con `System.currentTimeMillis()`.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ParallelDownload.kt"
+import kotlinx.coroutines.*
+
+suspend fun downloadData(url: String): String {
+    println("Descargando de $url...")
+    delay((1000..3000).random().toLong()) // Simula descarga sin bloquear el hilo
+    return "Datos de $url"
+}
+
+fun main() = runBlocking {
+    val urls = listOf(
+        "http://api.example.com/users",
+        "http://api.example.com/posts",
+        "http://api.example.com/comments"
+    )
+    
+    // Descarga secuencial: cada llamada espera a que termine la anterior
+    val seqStart = System.currentTimeMillis()
+    val seqResults = urls.map { downloadData(it) }
+    val seqTime = System.currentTimeMillis() - seqStart
+    println("Secuencial: ${seqTime}ms\n")
+    
+    // Descarga concurrente: se lanzan las tres y después se esperan
+    val parStart = System.currentTimeMillis()
+    val deferreds = urls.map { url ->
+        async { downloadData(url) }
+    }
+    val parResults = deferreds.awaitAll()
+    val parTime = System.currentTimeMillis() - parStart
+    println("Paralelo: ${parTime}ms")
+    
+    println("\nMejora: ${((seqTime - parTime) * 100 / seqTime)}%")
+}
+```
+
+**Explicación de la solución**
+
+Las dos versiones llaman a la misma función, pero de forma distinta:
+
+- **Secuencial:** `map { downloadData(it) }` llama a la función `suspend` directamente. La corrutina se suspende en cada `delay` hasta que termina la descarga, y solo entonces pasa a la siguiente. El tiempo total es la **suma** de las tres, entre 3 y 9 segundos.
+- **Concurrente:** `map { async { ... } }` lanza las tres descargas sin esperar a ninguna, y devuelve una lista de `Deferred`, que son "promesas" de un resultado. Después, `awaitAll()` espera a que estén todos. El tiempo total es aproximadamente el de la descarga **más lenta**.
+
+Es importante que el `map` con `async` y el `awaitAll()` estén separados. Si se escribiera `urls.map { async { downloadData(it) }.await() }`, cada descarga esperaría a que terminara antes de lanzar la siguiente, y volveríamos a tener una versión secuencial.
+
+Todo esto ocurre en un único hilo, el de `runBlocking`. Las tres descargas avanzan a la vez porque `delay` suspende la corrutina en lugar de bloquear el hilo, así que, mientras una espera, el hilo atiende a las otras. Si `downloadData` usara `Thread.sleep`, el hilo quedaría bloqueado y la versión "paralela" tardaría lo mismo que la secuencial.
+
+Como los tiempos son aleatorios, el porcentaje de mejora cambia en cada ejecución, aunque normalmente está entre el 50 y el 70 %. `awaitAll()` devuelve los resultados en el mismo orden que la lista de URLs, aunque las descargas terminen en otro orden.
+</details>

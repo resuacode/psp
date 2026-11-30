@@ -1,0 +1,61 @@
+**Enunciado:** Implementa un programa que se comporte como un navegador web muy básico: debe conectarse al servidor `example.com` en el puerto 80, enviar a mano una petición HTTP GET para obtener la página principal y mostrar por pantalla todo lo que devuelve el servidor, tanto las cabeceras como el código HTML.
+
+**Requisitos:**
+- No usar librerías HTTP (como `HttpClient`, OkHttp o Ktor), solo `Socket`.
+- La petición debe seguir el formato del protocolo HTTP, terminando con una línea vacía:
+  ```
+  GET / HTTP/1.1
+  Host: example.com
+  Connection: close
+  (línea vacía)
+  ```
+- Mostrar la respuesta completa hasta que el servidor cierre la conexión.
+
+<details>
+<summary>Solución</summary>
+
+```kotlin title="ClienteHTTP.kt"
+import java.net.Socket
+import java.io.PrintWriter
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+fun main() {
+    val host = "example.com"
+    val puerto = 80
+    
+    val socket = Socket(host, puerto)
+    val output = PrintWriter(socket.getOutputStream(), true)
+    val input = BufferedReader(InputStreamReader(socket.getInputStream()))
+    
+    // Enviar cabeceras HTTP
+    output.println("GET / HTTP/1.1")
+    output.println("Host: $host")
+    output.println("Connection: close")
+    output.println() // Línea vacía importante para indicar fin de cabeceras
+    
+    // Leer respuesta
+    var linea: String?
+    while (input.readLine().also { linea = it } != null) {
+        println(linea)
+    }
+    
+    socket.close()
+}
+```
+
+**Explicación de la solución**
+
+HTTP es un protocolo de texto que funciona sobre TCP, así que un `Socket` es suficiente para hablarlo: basta con escribir las líneas en el formato que espera el servidor. Este ejercicio muestra que no hay nada "mágico" en un navegador: hace exactamente esto, aunque con muchas más cabeceras y sobre HTTPS.
+
+Cada línea de la petición tiene una función:
+
+- **`GET / HTTP/1.1`**: el método (obtener), el recurso (la raíz del sitio) y la versión del protocolo.
+- **`Host: example.com`**: es obligatoria en HTTP/1.1, porque en una misma dirección IP puede haber muchos sitios web, y el servidor necesita saber cuál pedimos.
+- **`Connection: close`**: pide al servidor que cierre la conexión después de responder. Esto es lo que hace que termine el bucle de lectura: cuando el servidor cierra, `readLine()` devuelve `null`. Sin esta cabecera, el servidor mantendría la conexión abierta esperando más peticiones, y el programa se quedaría esperando.
+- **La línea vacía** indica que han terminado las cabeceras. Si se olvida, el servidor sigue esperando el resto de la petición y no responde.
+
+La respuesta tiene la misma estructura: una línea de estado (por ejemplo, `HTTP/1.1 200 OK`), las cabeceras de la respuesta, una línea vacía y el cuerpo con el HTML.
+
+Ten en cuenta que HTTP exige terminar las líneas con `\r\n`, mientras que `println` usa el separador del sistema operativo, que en Linux y macOS es solo `\n`. La mayoría de servidores lo aceptan igualmente, pero, para cumplir el protocolo de forma estricta, habría que escribir `print("GET / HTTP/1.1\r\n")` en cada línea y llamar a `flush()` al terminar. Este ejercicio solo funciona con HTTP en el puerto 80: los sitios que solo admiten HTTPS (puerto 443) requieren una conexión cifrada, como verás en el Tema 4.
+</details>

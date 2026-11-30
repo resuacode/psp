@@ -3,6 +3,12 @@ sidebar_position: 6
 title: Corrutinas en Kotlin
 ---
 
+import Ejercicio06 from './_ejercicios/ejercicio-06.mdx';
+import Ejercicio07 from './_ejercicios/ejercicio-07.mdx';
+import Ejercicio08 from './_ejercicios/ejercicio-08.mdx';
+import Ejercicio09 from './_ejercicios/ejercicio-09.mdx';
+import Ejercicio10 from './_ejercicios/ejercicio-10.mdx';
+
 # Corrutinas en Kotlin
 
 Las corrutinas son una característica poderosa de Kotlin que proporciona una forma más sencilla y eficiente de escribir código asíncrono y concurrente. A diferencia de los hilos tradicionales, las corrutinas son extremadamente ligeras y pueden suspenderse sin bloquear el hilo subyacente.
@@ -481,6 +487,18 @@ Si en lugar de `supervisorScope` usáramos `coroutineScope`, el fallo de la hija
 Cuando creamos nuestro propio `CoroutineScope` (por ejemplo, en un servicio), se suele usar `CoroutineScope(SupervisorJob() + Dispatchers.Default)` para que el fallo de una tarea no cancele todas las demás. Es exactamente lo que hace `viewModelScope` en Android.
 :::
 
+### Ejercicio: gestor de tareas con cancelación
+
+Este ejercicio reúne el scope propio, el `SupervisorJob`, la cancelación cooperativa y el tratamiento de errores en un mismo programa.
+
+<div className="ejercicio">
+
+#### Ejercicio 10: Sistema completo de tareas con corrutinas y cancelación
+
+<Ejercicio10 />
+
+</div>
+
 ## Operaciones paralelas
 
 ### async para paralelismo
@@ -537,6 +555,18 @@ fun main() = runBlocking {
     results.forEach { println(it) }
 }
 ```
+
+### Ejercicio: descargas concurrentes con async
+
+En este ejercicio compararás el tiempo de una ejecución secuencial con el de una concurrente.
+
+<div className="ejercicio">
+
+#### Ejercicio 6: Corrutinas básicas con async y await
+
+<Ejercicio06 />
+
+</div>
 
 ## Sincronización entre corrutinas: Mutex
 
@@ -662,6 +692,18 @@ fun main() = runBlocking {
 }
 ```
 
+### Ejercicio: un log con Channel
+
+Este ejercicio aplica el patrón productor-consumidor con un `Channel`, igual que se hacía con una cola bloqueante entre hilos.
+
+<div className="ejercicio">
+
+#### Ejercicio 8: Sistema de logging thread-safe con corrutinas
+
+<Ejercicio08 />
+
+</div>
+
 ## Flow: Streams asíncronos
 
 **Flow** es un tipo que puede emitir múltiples valores secuencialmente, a diferencia de las funciones suspend que devuelven un solo valor.
@@ -741,6 +783,26 @@ fun main() = runBlocking {
     }.collect { println(it) }
 }
 ```
+
+### Ejercicio: procesar un Flow
+
+Este ejercicio muestra cómo avanza cada valor por la cadena de operadores de un Flow.
+
+<div className="ejercicio">
+
+#### Ejercicio 7: Flow para procesamiento de stream
+
+<Ejercicio07 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 3: Comparador de vuelos](./01-index.mdx#ejercicio-extra-3-comparador-de-vuelos)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ## Ejemplo práctico completo: Sistema de descargas
 
@@ -909,6 +971,26 @@ fun main() = runBlocking {
     coroutineContext.cancelChildren() // Dejar de observar para que el programa termine
 }
 ```
+
+### Ejercicio: un contador observable
+
+En este ejercicio, varias corrutinas observan el mismo estado y reaccionan a sus cambios.
+
+<div className="ejercicio">
+
+#### Ejercicio 9: StateFlow para contador reactivo
+
+<Ejercicio09 />
+
+</div>
+
+:::tip Para seguir practicando
+Cuando hayas repasado este apartado, intenta resolver por tu cuenta:
+
+- [Ejercicio extra 4: Ascensores del rascacielos](./01-index.mdx#ejercicio-extra-4-ascensores-del-rascacielos)
+
+Los ejercicios extra no incluyen solución, pero sí un ejemplo de ejecución para que compruebes si tu programa se comporta como se espera.
+:::
 
 ## Mejores prácticas con corrutinas
 
