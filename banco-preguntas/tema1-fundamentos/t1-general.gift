@@ -1,0 +1,274 @@
+::t1-g-01::[markdown]Un equipo con un solo núcleo ejecuta a la vez un navegador, un reproductor y un editor, y el sistema operativo alterna entre ellos. ¿Qué es correcto?{
+=Hay concurrencia (los tres progresan alternando), pero no paralelismo, porque solo hay un núcleo
+~Hay paralelismo, porque son tres procesos distintos del sistema operativo
+~No hay ni concurrencia ni paralelismo\: con un núcleo solo se ejecuta uno
+~Hay programación distribuida, porque son tres programas independientes
+####La concurrencia es cómo se organizan las tareas (intercalándolas) y el paralelismo, cómo se ejecutan físicamente a la vez, lo que requiere varios núcleos. El sistema operativo reparte la CPU con un algoritmo de planificación.
+}
+
+::t1-g-02::[markdown]Una aplicación debe procesar ficheros que podrían estar corruptos sin que un fallo afecte al resto. ¿Qué es más adecuado?{
+=Un proceso hijo, porque tiene su propio espacio de memoria y si falla el padre sigue funcionando
+~Un hilo, porque un error grave en un hilo no puede afectar al proceso
+~Un hilo, porque comparte memoria con el resto y se recupera solo
+~Un servicio del sistema operativo con prioridad máxima
+####Los hilos son más baratos y comparten datos con facilidad, pero se pierde aislamiento. Aislar el trabajo es uno de los dos motivos para lanzar procesos desde un programa.
+}
+
+::t1-g-03::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    var x \= 0
+    thread \{ x \= 42 \}.join()
+    println(x)
+\}
+```{
+=`42`, porque el hilo comparte la memoria del proceso
+~`0`, porque el hilo trabaja con su propia copia de `x`
+~`42`, porque el hilo es un proceso hijo que devuelve su resultado
+~Una excepción\: un hilo no puede modificar variables de otro
+####Los subprocesos comparten el mismo espacio de direcciones. Un proceso hijo, en cambio, tiene memoria propia y no podría modificar `x`\: necesitaría un mecanismo de comunicación entre procesos.
+}
+
+::t1-g-04::[markdown]Un padre y un hijo tienen que colaborar. ¿Por qué no basta con que el hijo modifique una variable del padre?{
+=Porque cada proceso tiene su propio espacio de direcciones y hace falta un mecanismo de comunicación del sistema operativo
+~Porque el planificador no permite que un proceso hijo se ejecute mientras el padre está en estado Listo
+~Porque las variables solo se comparten entre procesos que estén en estado Bloqueado
+~Porque los procesos hijo solo pueden escribir en ficheros
+####El aislamiento entre procesos los protege, pero obliga a usar IPC\: pipes, sockets o memoria compartida.
+}
+
+::t1-g-05::[markdown]Un proceso debe enviar imágenes de gran tamaño a otro proceso de la misma máquina, evitando copiarlas una y otra vez. ¿Qué mecanismo encaja y qué precio tiene?{
+=Memoria compartida\: es muy rápida, pero no incluye coordinación y hay que sincronizar los accesos
+~Un pipe\: es el más rápido, pero solo funciona entre máquinas distintas
+~Sockets\: no copian datos, pero no admiten procesos que no estén relacionados
+~Un pipe\: es bidireccional y incluye sincronización entre procesos
+####Con un pipe o un socket los datos se copian; con memoria compartida ambos procesos usan la misma "pizarra". A cambio, nada impide que dos escriban a la vez.
+}
+
+::t1-g-06::[markdown]Un sistema distribuido reparte sus nodos en varias máquinas y necesita que se comuniquen. ¿Qué mecanismo entre procesos sirve y por qué?{
+=Sockets\: cada máquina tiene su memoria y los pipes o la memoria compartida solo funcionan dentro de una máquina
+~Memoria compartida\: es el mecanismo estándar entre nodos de una red
+~Pipes\: porque cada nodo es un proceso hijo del anterior
+~Ninguno\: en programación distribuida los nodos no se comunican
+####En programación distribuida la única forma de compartir información es enviar mensajes por la red, y los sockets permiten comunicación entre procesos en máquinas diferentes.
+}
+
+::t1-g-07::[markdown]Dos programas distintos (dos procesos) escriben a la vez en el mismo fichero de configuración y a veces se mezclan sus líneas. ¿Qué solución sirve desde la JVM?{
+=El bloqueo de ficheros con `FileChannel.lock()`
+~Un `ReentrantLock` creado en cada programa
+~Un `Semaphore` creado en cada programa
+~Un monitor con `Condition` en cada programa
+####`ReentrantLock`, `Semaphore` y las variables de condición viven en la memoria de una JVM y otro proceso no las ve. El fichero sí es visible para todos y el bloqueo lo gestiona el sistema operativo.
+}
+
+::t1-g-08::[markdown]Un desarrollador quiere limitar a 5 el número de conversiones de vídeo simultáneas dentro de una misma JVM. ¿Qué técnica encaja?{
+=Un semáforo inicializado a 5
+~Un mutex, que deja pasar a uno solo
+~Un semáforo binario
+~Un bloqueo de ficheros con `FileChannel.lock()`
+####El semáforo deja pasar hasta N a la vez. El mutex deja pasar a uno solo, y el bloqueo de ficheros es para procesos distintos.
+}
+
+::t1-g-09::[markdown]Un consumidor debe esperar a que un productor deje datos en un buffer, sin impedir que el productor entre a añadirlos. ¿Qué técnica encaja?{
+=Un monitor con variable de condición, que suelta el bloqueo mientras espera
+~Un mutex, que el consumidor mantiene bloqueado mientras espera
+~Un semáforo binario con `release()` de quien nunca lo cogió
+~Un `Thread.sleep()` dentro de la sección crítica
+####Con un mutex, si el consumidor espera sin soltarlo, el productor no podría entrar nunca. La variable de condición permite soltar el bloqueo mientras se espera y recuperarlo al despertar.
+}
+
+::t1-g-10::[markdown]Un hijo escribe mucha salida y el padre llama a `waitFor()` sin leerla. ¿En qué estado (según el ciclo de vida de un proceso) queda el hijo y qué pasa con el padre?{
+=El hijo queda Bloqueado esperando que alguien lea, y el padre espera a que el hijo termine\: ninguno avanza
+~El hijo queda Listo hasta que el padre le asigne la CPU, y el padre continúa
+~El hijo pasa a Terminado y el padre recibe la salida completa
+~El hijo se ejecuta con normalidad porque el búfer del sistema es ilimitado
+####El búfer del sistema se llena y el hijo se bloquea en espera de que se lea; el padre espera a que el hijo termine. Hay que leer siempre `inputStream`/`errorStream`, redirigirlos, descartarlos o heredarlos.
+}
+
+::t1-g-11::[markdown]Se lanza un hijo que escribe más de un millón de líneas y el padre espera 2 segundos antes de leer. ¿Qué imprime en Linux?
+```kotlin
+import java.util.concurrent.TimeUnit
+fun main() \{
+    val p \= ProcessBuilder("seq", "1", "1000000").start()
+    println(p.waitFor(2, TimeUnit.SECONDS))
+    println(p.inputStream.bufferedReader().readLines().size)
+    println(p.waitFor())
+\}
+```{
+=`false`, `1000000` y `0`
+~`true`, `1000000` y `0`
+~`false`, `0` y `1`
+~`true`, `0` y `0`
+####El hijo se bloquea con el búfer lleno y no termina en 2 segundos (`false`). Al leer, se desbloquea, el padre recibe todas las líneas y el hijo termina con código 0.
+}
+
+::t1-g-12::[markdown]¿Qué imprime este programa en Linux?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("sleep", "1").start()
+    println(p.isAlive)
+    p.waitFor()
+    println(p.isAlive)
+    println(p.exitValue())
+\}
+```{
+=`true`, `false` y `0`
+~`false`, `true` y `0`
+~`true`, `false` y `1`
+~`true`, `true` y `0`
+####Al terminar el `sleep` el proceso pasa a Terminado (`isAlive` es `false`) y su código de salida es 0, que por convenio indica que todo ha ido bien.
+}
+
+::t1-g-13::[markdown]El padre lanza tres hijos que tardan 1 segundo cada uno y después espera a todos. ¿Cuántos segundos enteros tarda aproximadamente y por qué?
+```kotlin
+fun main() \{
+    val inicio \= System.currentTimeMillis()
+    val procesos \= (1..3).map \{ ProcessBuilder("sleep", "1").start() \}
+    procesos.forEach \{ it.waitFor() \}
+    println((System.currentTimeMillis() - inicio) / 1000)
+\}
+```{
+=1 segundo, porque se lanzan todos antes de esperar a ninguno y se ejecutan a la vez
+~3 segundos, porque `waitFor()` obliga a ejecutarlos uno tras otro
+~3 segundos, porque solo hay una CPU
+~0 segundos, porque `start()` espera a que termine cada hijo
+####`start()` no espera\: los tres hijos funcionan a la vez. Si se lanzara y esperara cada uno antes de lanzar el siguiente, tardaría unos 3 segundos.
+}
+
+::t1-g-14::[markdown]El padre ejecuta `grep -c a` y le envía tres líneas por su entrada, cerrándola después. ¿Qué imprime (en Linux)?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("grep", "-c", "a").start()
+    p.outputStream.bufferedWriter().use \{ it.write("a\\nb\\na\\n") \}
+    println(p.inputStream.bufferedReader().readText().trim())
+\}
+```{
+=`2`, el número de líneas que contienen "a"
+~`3`, el número de líneas enviadas
+~`1`, porque `grep` solo cuenta la primera coincidencia
+~Se queda esperando, porque `grep` necesita un fichero
+####Es el pipe `padre -> grep -> padre`\: el padre escribe por `outputStream` (entrada del hijo), cierra y lee por `inputStream`. `-c` cuenta las líneas que coinciden.
+}
+
+::t1-g-15::[markdown]Un programa lanza la conversión de un vídeo de una hora y no puede quedarse congelado hasta que acabe. ¿Qué enfoque encaja?{
+=Lanzar el hijo en segundo plano y registrar una acción con `onExit()`, sin llamar a `waitFor()`
+~Lanzarlo en primer plano con `waitFor()`
+~Lanzarlo con `inheritIO()` y esperar su finalización
+~Lanzarlo con `Redirect.DISCARD` y llamar a `exitValue()` inmediatamente
+####En segundo plano el padre no se queda esperando y recibe un aviso cuando el hijo acaba. `exitValue()` lanzaría una excepción si aún no ha terminado.
+}
+
+::t1-g-16::[markdown]Un hijo que ejecuta `grep` está esperando datos por su entrada estándar y el padre no ha escrito nada ni la ha cerrado. ¿En qué estado está el hijo?{
+=Bloqueado, porque espera un evento externo\: la llegada de datos
+~Listo, porque tiene la CPU asignada pero no la usa
+~Ejecutando, porque ocupa la CPU en un bucle de espera
+~Nuevo, porque todavía no se ha lanzado
+####Un proceso bloqueado no podría avanzar aunque la CPU estuviera libre\: espera algo externo (teclado, disco, red o, aquí, datos de un pipe).
+}
+
+::t1-g-17::[markdown]En Linux, ¿qué método de `Process` equivale a ejecutar `kill <PID>` y cuál a `kill -9 <PID>`?{
+=`destroy()` equivale a `kill` (SIGTERM) y `destroyForcibly()` a `kill -9` (SIGKILL)
+~`destroyForcibly()` equivale a `kill` (SIGTERM) y `destroy()` a `kill -9` (SIGKILL)
+~`destroy()` equivale a `kill -9` y `waitFor()` a `kill`
+~`exitValue()` equivale a `kill` y `destroy()` a `kill -9`
+####Conviene intentar primero `destroy()`, que permite al hijo terminar de forma ordenada, y reservar `destroyForcibly()` para cuando no responda.
+}
+
+::t1-g-18::[markdown]Una aplicación lanza un hijo que a su vez lanza otros procesos y queremos cerrarlos todos. ¿Qué herramientas lo permiten, respectivamente en Java y en Windows?{
+=`ProcessHandle.descendants()` con `destroy()`, y `taskkill /t`
+~`Process.waitFor()` y `taskkill /im`
+~`ProcessHandle.parent()` y `taskkill /f`
+~`ProcessBuilder.inheritIO()` y `taskkill /pid`
+####`descendants()` devuelve todos los descendientes (hijos, nietos…) y `taskkill /t` finaliza el proceso y todos sus procesos secundarios.
+}
+
+::t1-g-19::[markdown]Un hijo falla en producción, donde nadie mira la consola. ¿Qué combinación ayuda a averiguar por qué?{
+=Redirigir su salida y errores a ficheros y registrar los eventos con un logger con hora
+~Usar `Redirect.DISCARD` para no llenar el búfer
+~Usar solo `println` y esperar a que alguien lo vea
+~Aumentar la prioridad del hijo con `nice -n -5`
+####`redirectOutput` y `redirectError` guardan lo que escribe el hijo, y el log registra el orden de los eventos. Descartar la salida la haría desaparecer.
+}
+
+::t1-g-20::[markdown]Una prueba unitaria de un contador compartido por 100 hilos pasa una vez. ¿Qué técnica de sincronización la haría fallar si se quitase y por qué esa prueba es útil?{
+=`@Synchronized`\: sin él hay una condición de carrera y se pierden incrementos, pero una ejecución correcta no prueba que el código lo sea
+~`@Test`\: sin él la prueba no se ejecuta y por eso es útil
+~Un semáforo binario, porque con él la prueba nunca falla en ningún caso
+~`inheritIO()`\: sin él los hilos no pueden escribir en la consola
+####Se usan muchos hilos e iteraciones para aumentar la probabilidad de que aparezca la condición de carrera. En concurrencia, que una prueba pase una vez no demuestra que el código sea correcto.
+}
+
+::t1-g-21::[markdown]El padre envía líneas a un hijo con formato `nombre,edad` y el hijo espera `nombre;edad`. Las pruebas unitarias del padre y del hijo pasan. ¿Qué evitaría llegar a producción con el error y qué debería haber documentado el equipo?{
+=Una prueba de integración con ambos procesos, y el formato de los datos que se intercambian
+~Una prueba unitaria con MockK del padre, y el código fuente de cada clase
+~Un depurador con punto de interrupción en el padre, y la versión de JUnit
+~Un análisis de carga con muchos procesos, y el nombre de la carpeta de logs
+####Cada prueba unitaria comprueba solo un lado. Lo más importante de la documentación es lo que no se ve en el código\: las relaciones entre procesos y sus acuerdos, como el formato de los datos.
+}
+
+::t1-g-22::[markdown]Para un test de una función que analiza la salida de `ps`, ¿cuándo se prefiere un mock del proceso frente a lanzar `ps` de verdad?{
+=En la prueba unitaria, porque es más rápida y no depende del sistema; el `ps` real se prueba en integración
+~En la prueba de integración, porque así se comprueba el formato real de `ps`
+~Nunca\: los mocks solo sirven para bases de datos
+~Siempre, porque los mocks sustituyen a las pruebas de integración
+####El mock sirve cuando lo que necesita la clase es lento, difícil de preparar o puede fallar por causas ajenas. Las pruebas de integración ejecutan los procesos de verdad.
+}
+
+::t1-g-23::[markdown]Marque las ventajas de usar un proceso hijo frente a un hilo para ejecutar una tarea\:{
+~%33.33333%Tiene su propio espacio de memoria, de modo que su fallo no corrompe los datos del padre
+~%33.33333%Permite reutilizar programas que ya existen, como `ffmpeg` o `git`
+~%33.33333%Puede ejecutarse en un programa escrito en otro lenguaje
+~%-100%Es más barato de crear
+~%-100%Comparte las variables con el padre sin ningún mecanismo adicional
+####Los hilos son más baratos y comparten datos con facilidad; los procesos ofrecen aislamiento y permiten reutilizar otros programas.
+}
+
+::t1-g-24::[markdown]Marque los mecanismos de comunicación entre procesos que cita el temario\:{
+~%33.33333%Pipes
+~%33.33333%Sockets
+~%33.33333%Memoria compartida
+~%-100%Semáforos
+~%-100%Variables de entorno de la JVM compartidas entre procesos
+####Los semáforos son una técnica de sincronización, no de comunicación. Las variables de entorno solo se pasan al hijo al lanzarlo.
+}
+
+::t1-g-25::[markdown]Marque las equivalencias correctas entre conceptos del sistema operativo y de la API de procesos\:{
+~%33.33333%`destroyForcibly()` envía SIGKILL, como `kill -9`
+~%33.33333%`pkill` es a Linux lo que `taskkill /im` es a Windows
+~%33.33333%`ps` es a Linux, por su instantánea, lo que `tasklist` es a Windows
+~%-100%`ProcessHandle` equivale a `Process` y da acceso a los flujos del hijo
+~%-100%`nice` cambia la prioridad de un proceso que ya está en ejecución
+####`ProcessHandle` funciona con cualquier proceso pero no da acceso a los flujos. `nice` fija la prioridad al lanzar el proceso; `renice` la cambia en uno existente.
+}
+
+::t1-g-26::[markdown]Siglas con las que se conoce la comunicación entre procesos que hace posible la colaboración entre procesos aislados (tres letras)\:{
+=IPC
+####Comunicación entre procesos (*Inter-Process Communication*)\: pipes, sockets y memoria compartida.
+}
+
+::t1-g-27::[markdown]Clase de la JVM que permite usar memoria compartida entre procesos mapeando un fichero en memoria (nombre de la clase)\:{
+=MappedByteBuffer
+####El sistema operativo carga el fichero en memoria y todos los procesos que lo mapean comparten las mismas páginas.
+}
+
+::t1-g-28::[markdown]Comando de Linux que da una instantánea de los procesos, adecuada para usar en scripts (dos letras)\:{
+=ps
+####`top` y `htop` muestran la información en tiempo real; `ps` es una instantánea.
+}
+
+::t1-g-29::[markdown]Si un proceso hijo termina con código de salida 1, siempre ha ocurrido un error grave.{F
+####Depende del programa\: `grep` devuelve 1 cuando no encuentra la cadena, y 2 si hay un error real. Por eso conviene consultar el código de salida.
+}
+
+::t1-g-30::[markdown]Un error grave en un hilo puede afectar a todo el proceso, mientras que el fallo de un proceso hijo no corrompe los datos del padre.{T
+####Los hilos comparten espacio de direcciones y los procesos lo tienen aislado.
+}
+
+::t1-g-31::[markdown]La memoria compartida entre procesos incluye por sí misma una coordinación que impide que dos procesos escriban a la vez.{F
+####No hay ninguna coordinación incluida\: nada avisa de que hay datos nuevos ni impide escrituras simultáneas, por lo que hay que sincronizar (por ejemplo, con `FileChannel.lock()`).
+}
+
+::t1-g-32::[markdown]En una máquina de varios núcleos, un planificador expropiativo permite que un proceso en bucle infinito no impida responder al resto del sistema.{T
+####Un planificador expropiativo puede interrumpir al proceso en ejecución. Por eso los sistemas operativos de escritorio y móviles actuales lo son.
+}

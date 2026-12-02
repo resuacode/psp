@@ -1,0 +1,306 @@
+::t4-s4-01::[markdown]Un médico no puede consultar la historia clínica porque el sistema está caído. ¿Qué propiedad de la tríada CIA se ha incumplido?{
+=Disponibilidad
+~Confidencialidad
+~Integridad
+~Autenticidad
+####La disponibilidad garantiza que el sistema esté operativo para los usuarios legítimos cuando lo necesitan.
+}
+
+::t4-s4-03::[markdown]Necesito comprobar que un fichero descargado no ha cambiado. ¿Qué técnica encaja?{
+=Un hash (SHA-256)
+~Cifrado simétrico (AES-GCM)
+~Cifrado asimétrico con RSA
+~Un salt aleatorio
+####Se calcula el hash del fichero y se compara con el que publica la web oficial.
+}
+
+::t4-s4-04::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.security.MessageDigest
+fun sha(s\: String) \= MessageDigest.getInstance("SHA-256")
+    .digest(s.toByteArray()).joinToString("") \{ "%02x".format(it) \}
+fun main() \{
+    println(sha("abc").length)
+\}
+```{
+=64
+~32
+~256
+~16
+####SHA-256 produce 256 bits \= 32 bytes, y cada byte se escribe con 2 dígitos hexadecimales\: 64 caracteres.
+}
+
+::t4-s4-05::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.security.MessageDigest
+fun sha(s\: String) \= MessageDigest.getInstance("SHA-256")
+    .digest(s.toByteArray()).joinToString("") \{ "%02x".format(it) \}
+fun main() \{
+    println(sha("Hola") \=\= sha("Hola"))
+    println(sha("Hola") \=\= sha("hola"))
+\}
+```{
+=true y false
+~true y true
+~false y false
+~false y true
+####La misma entrada siempre da el mismo hash, y cambiar una sola letra produce uno completamente distinto.
+}
+
+::t4-s4-06::[markdown]¿Por qué no se debe usar MD5 ni SHA-1 en código nuevo?{
+=Son vulnerables a colisiones
+~Producen hashes demasiado largos
+~Necesitan una clave secreta
+~Solo funcionan con ficheros pequeños
+####Si se pueden provocar colisiones a propósito, un atacante podría sustituir un fichero por otro con el mismo hash.
+}
+
+::t4-s4-07::[markdown]¿Por qué SHA-256 por sí solo no es adecuado para guardar contraseñas?{
+=Es demasiado rápido y permite ataques de fuerza bruta
+~Es reversible con la clave adecuada
+~Genera colisiones con frecuencia
+~Solo admite entradas cortas
+####Para contraseñas se usan funciones lentas con salt\: Argon2, bcrypt o PBKDF2.
+}
+
+::t4-s4-08::[markdown]Dos usuarios eligen la misma contraseña. ¿Qué imprime este código, que combina un salt distinto para cada uno?
+```kotlin
+import java.security.MessageDigest
+fun sha(s\: String) \= MessageDigest.getInstance("SHA-256")
+    .digest(s.toByteArray()).joinToString("") \{ "%02x".format(it) \}
+fun main() \{
+    val a \= sha("sal1" + "secreto")
+    val b \= sha("sal2" + "secreto")
+    println(a \=\= b)
+\}
+```{
+=false
+~true
+~Lanza una excepción
+~No compila
+####Con salt distinto los hashes difieren aunque la contraseña sea igual; así no sirven las tablas de hashes precalculados.
+}
+
+::t4-s4-09::[markdown]¿Qué imprime este código?
+```kotlin
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+fun main() \{
+    val spec \= PBEKeySpec("clave".toCharArray(), ByteArray(16), 100_000, 256)
+    val f \= SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+    println(f.generateSecret(spec).encoded.size)
+\}
+```{
+=32
+~256
+~16
+~100000
+####El último parámetro (256) son bits de longitud de clave derivada\: 256 bits \= 32 bytes.
+}
+
+::t4-s4-11::[markdown]¿Qué imprime la última línea?
+```kotlin
+val iv \= ByteArray(12).also \{ SecureRandom().nextBytes(it) \}
+val cipher \= Cipher.getInstance("AES/GCM/NoPadding")
+cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+val c \= cipher.doFinal("Mensaje Secreto".toByteArray())
+println(c.size)
+```
+Suponga que `key` es una clave AES válida y que "Mensaje Secreto" ocupa 15 bytes.{
+=31
+~15
+~16
+~43
+####GCM añade una etiqueta de autenticación de 16 bytes (128 bits)\: 15 + 16 \= 31. El IV no forma parte de la salida de doFinal.
+}
+
+::t4-s4-12::[markdown]En AES-GCM, ¿cuál es el papel del IV (nonce)?{
+=Evitar que el mismo mensaje cifrado dos veces con la misma clave dé el mismo resultado
+~Servir de segunda clave secreta
+~Firmar el mensaje
+~Comprimir el mensaje cifrado
+####El IV es aleatorio, distinto en cada cifrado, no es secreto (se envía junto al mensaje) y nunca debe repetirse con la misma clave.
+}
+
+::t4-s4-13::[markdown]Se cifran dos bloques idénticos de 16 bytes con AES. ¿Qué imprime este código?
+```kotlin
+val dato \= ByteArray(32) \{ 65 \}
+val ecb \= Cipher.getInstance("AES/ECB/NoPadding")
+ecb.init(Cipher.ENCRYPT_MODE, key)
+val o \= ecb.doFinal(dato)
+println(o.copyOfRange(0, 16).contentEquals(o.copyOfRange(16, 32)))
+```{
+=true
+~false
+~Lanza BadPaddingException
+~No compila
+####ECB cifra cada bloque por separado\: bloques iguales producen bloques cifrados iguales y se ven patrones. Por eso se usa siempre AES/GCM/NoPadding.
+}
+
+::t4-s4-14::[markdown]Un atacante modifica un byte del mensaje cifrado con AES-GCM. ¿Qué ocurre al descifrar?
+```kotlin
+cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+val texto \= cipher.doFinal(cifradoModificado)
+```{
+=Se lanza AEADBadTagException
+~Devuelve texto con un carácter incorrecto
+~Devuelve un array vacío
+~Devuelve el texto original corregido
+####La etiqueta de autenticación de GCM detecta cualquier modificación y el descifrado falla.
+}
+
+::t4-s4-16::[markdown]Alguien quiere enviarte un mensaje secreto sin haber compartido nada contigo antes. ¿Qué clave debe usar para cifrarlo?{
+=Tu clave pública
+~Tu clave privada
+~Su propia clave privada
+~Una clave simétrica que ya conozcas
+####La clave pública se comparte sin riesgo y cifra; solo la privada del propietario puede descifrar.
+}
+
+::t4-s4-17::[markdown]¿Qué imprime este programa?
+```kotlin
+val kp \= KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+val s \= Signature.getInstance("Ed25519")
+s.initSign(kp.private)
+s.update("pago 100".toByteArray())
+val firma \= s.sign()
+val v \= Signature.getInstance("Ed25519")
+v.initVerify(kp.public)
+v.update("pago 900".toByteArray())
+println(v.verify(firma))
+```{
+=false
+~true
+~Lanza SignatureException
+~Imprime la firma en hexadecimal
+####El documento verificado es distinto del firmado, así que la verificación devuelve false (no lanza excepción).
+}
+
+::t4-s4-18::[markdown]Para firmar digitalmente un documento y que cualquiera pueda verificarlo, ¿qué clave se usa en cada paso?{
+=Se firma con la privada y se verifica con la pública
+~Se firma con la pública y se verifica con la privada
+~Se firma y se verifica con la misma clave secreta
+~Se firma con un hash sin clave
+####Solo el propietario tiene la privada, por eso una firma válida prueba autenticidad y no repudio.
+}
+
+::t4-s4-20::[markdown]¿Cómo se combinan los dos tipos de cifrado en TLS?{
+=Asimétrico para acordar la clave en el handshake y simétrico para los datos
+~Simétrico para el handshake y asimétrico para los datos
+~Asimétrico para todo, por ser más seguro
+~Simétrico para todo, con la clave fija en el servidor
+####El asimétrico es lento pero resuelve el intercambio de claves; el simétrico es rápido y cifra la sesión.
+}
+
+::t4-s4-21::[markdown]¿Qué construcción protege frente a inyección SQL?
+```kotlin
+  // A
+val sql \= "SELECT * FROM users WHERE name \= '" + nombre + "'"
+  // B
+val ps \= con.prepareStatement("SELECT * FROM users WHERE name \= ?")
+ps.setString(1, nombre)
+```{
+=B\: el PreparedStatement envía la consulta y los datos por separado
+~A\: concatenar es más seguro porque el texto es visible
+~Ambas por igual
+~Ninguna\: hay que validar siempre en el cliente
+####Con PreparedStatement lo que escribe el usuario se trata siempre como un dato, nunca como código SQL.
+}
+
+::t4-s4-22::[markdown]Si se construye la consulta concatenando y el usuario escribe `' OR '1'\='1`, ¿qué consulta se ejecuta?
+```kotlin
+val nombre \= "' OR '1'\='1"
+println("SELECT * FROM users WHERE name \= '" + nombre + "'")
+```{
+=SELECT * FROM users WHERE name \= '' OR '1'\='1'
+~SELECT * FROM users WHERE name \= ' OR '1'\='1'
+~SELECT * FROM users WHERE name \= ''
+~No imprime nada\: lanza una excepción
+####La condición OR '1'\='1' es siempre verdadera, así que la consulta devuelve todos los usuarios.
+}
+
+::t4-s4-23::[markdown]¿Qué defensa corresponde a XSS (Cross-Site Scripting)?{
+=Escapar los caracteres especiales de HTML al mostrar datos del usuario
+~Usar PreparedStatement
+~Cifrar la base de datos
+~Guardar la contraseña con salt
+####Al escaparlo, una etiqueta script se muestra como texto y no se ejecuta en el navegador de los visitantes.
+}
+
+::t4-s4-24::[markdown]Un servidor web se ejecuta como administrador del sistema. ¿Qué principio incumple?{
+=Mínimo privilegio
+~Fail safe
+~Seguridad por oscuridad
+~Defensa en profundidad
+####Un servicio debe ejecutarse con los permisos mínimos necesarios para limitar el daño si es comprometido.
+}
+
+::t4-s4-25::[markdown]Una API devuelve al usuario el stack trace completo cuando falla. ¿Cuál es el problema?{
+=Revela la estructura interna, librerías y versiones, lo que ayuda a buscar vulnerabilidades
+~Hace la respuesta más lenta
+~Impide que el servidor registre el error
+~Obliga a reiniciar el servicio
+####El detalle debe ir al log; al usuario se le muestra un mensaje genérico.
+}
+
+::t4-s4-26::[markdown]Se sube por error una clave de API a un repositorio público y se borra en el siguiente commit. ¿Qué se debe asumir?{
+=La clave sigue en el historial de Git y hay que considerarla comprometida
+~Que ya es segura, porque el último commit no la contiene
+~Que solo es un problema si el repositorio tiene muchas estrellas
+~Que basta con cifrarla en el siguiente commit
+####Programas automáticos las buscan; los secretos se leen de variables de entorno o ficheros fuera de Git.
+}
+
+::t4-s4-27::[markdown]¿Por qué se usa `MessageDigest.isEqual` para comparar el hash del intento de login con el guardado?{
+=Compara en tiempo constante, para no dar pistas por el tiempo de respuesta
+~Es la única forma de comparar arrays en Kotlin
+~Descifra el hash antes de compararlo
+~Añade un salt automáticamente
+####Una comparación normal se detiene en el primer byte distinto y midiendo el tiempo un atacante obtendría pistas.
+}
+
+::t4-s4-28::[markdown]Marque las prácticas correctas para guardar contraseñas\:{
+~%33.33333%Usar una función de hash lenta (Argon2, bcrypt o PBKDF2)
+~%33.33333%Usar un salt aleatorio distinto para cada usuario
+~%33.33333%Guardar el salt junto al hash
+~%-100%Guardar la contraseña cifrada con AES para poder recuperarla
+~%-100%Guardar SHA-256 de la contraseña sin salt
+####La contraseña original nunca se guarda; el salt no es secreto. Por eso un sitio seguro no puede decirte tu contraseña, solo pedirte una nueva.
+}
+
+::t4-s4-30::[markdown]Marque las propiedades que ofrece AES en modo GCM frente al modo ECB\:{
+~%50%Detecta modificaciones del mensaje cifrado
+~%50%Bloques de texto iguales no producen bloques cifrados iguales
+~%-100%No necesita clave
+~%-100%No necesita IV
+~%-100%Convierte el cifrado en asimétrico
+####GCM añade etiqueta de autenticación y exige un IV distinto en cada cifrado.
+}
+
+::t4-s4-31::[markdown]Valor aleatorio distinto para cada usuario que se combina con la contraseña antes de calcular su hash (una palabra)\:{
+=salt
+=el salt
+=sal
+####Se guarda junto al hash; no es secreto.
+}
+
+::t4-s4-32::[markdown]Escribe el nombre del modo de cifrado que usamos siempre con AES en el temario (formato `AES/modo/relleno`, solo el modo)\:{
+=GCM
+=AES/GCM/NoPadding
+####Se indica siempre AES/GCM/NoPadding, porque Cipher.getInstance("AES") usaría ECB.
+}
+
+::t4-s4-33::[markdown]Se hace que el servidor deniegue la petición si no puede consultar el servicio de permisos. ¿Cómo se llama este principio de fallo? (dos palabras){
+=fail safe
+=failsafe
+=fail-safe
+####Por defecto, denegar.
+}
+
+::t4-s4-34::[markdown]Un algoritmo de cifrado casero es preferible a AES si el atacante no conoce su funcionamiento.{F
+####Se usan librerías y estándares analizados durante años; la seguridad debe depender de la clave, no de ocultar el algoritmo.
+}
+
+::t4-s4-36::[markdown]Ocultar un botón de borrar en la aplicación cliente es suficiente para impedir que un usuario sin permisos borre datos.{F
+####Un atacante puede enviar la petición directamente; la comprobación debe hacerse siempre en el servidor.
+}

@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "docusaurus": "docusaurus",
-    "start": "docusaurus start",
-    "build": "docusaurus build",
+    "start": "node scripts/build-quizzes.mjs && docusaurus start",
+    "build": "node scripts/build-quizzes.mjs && docusaurus build",
     "swizzle": "docusaurus swizzle",
     "deploy": "GIT_USER=resuacode docusaurus deploy",
     "clear": "docusaurus clear",
@@ -27,7 +27,10 @@
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "^3.9.2",
-    "@docusaurus/types": "^3.9.2"
+    "@docusaurus/tsconfig": "^3.9.2",
+    "@docusaurus/types": "^3.9.2",
+    "@types/react": "^19.3.3",
+    "typescript": "~5.9"
   },
   "browserslist": {
     "production": [

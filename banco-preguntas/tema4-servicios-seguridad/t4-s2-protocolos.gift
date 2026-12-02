@@ -1,0 +1,290 @@
+::t4-s2-01::[markdown]Un navegador escrito en C++ consulta un servidor escrito en Kotlin sin que sus autores se conozcan. ¿Qué lo hace posible?{
+=Que ambos siguen el mismo protocolo de aplicación estándar (HTTP)
+~Que ambos se ejecutan en la misma JVM
+~Que el servidor detecta el lenguaje del cliente y adapta sus mensajes
+~Que el navegador incluye el código fuente del servidor
+####Un protocolo de aplicación define el formato y el orden de los mensajes y las acciones al recibirlos; al ser estándar garantiza la interoperabilidad entre sistemas heterogéneos.
+}
+
+::t4-s2-02::[markdown]Un cliente envía esta petición a un servidor que solo tiene registrado el contexto `/hola`. ¿Qué imprime?
+```kotlin
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.http.*
+fun main() \{
+    val server \= HttpServer.create(InetSocketAddress("127.0.0.1", 8000), 0)
+    server.createContext("/hola") \{ ex ->
+        val bytes \= "Hola".toByteArray()
+        ex.sendResponseHeaders(200, bytes.size.toLong())
+        ex.responseBody.use \{ it.write(bytes) \}
+    \}
+    server.start()
+    val cliente \= HttpClient.newHttpClient()
+    val req \= HttpRequest.newBuilder().uri(URI.create("http\://127.0.0.1\:8000/adios")).build()
+    println(cliente.send(req, HttpResponse.BodyHandlers.ofString()).statusCode())
+    server.stop(0)
+\}
+```{
+=404
+~200
+~500
+~Lanza una excepción en el cliente
+####Cada contexto asocia una ruta con su código; para una ruta sin contexto el servidor responde automáticamente 404. Verificado ejecutándolo.
+}
+
+::t4-s2-03::[markdown]¿Qué imprime este cliente si el servidor responde `404` a esa ruta?
+```kotlin
+val cliente \= HttpClient.newHttpClient()
+val req \= HttpRequest.newBuilder().uri(URI.create("http\://localhost\:8000/nada")).GET().build()
+val resp \= cliente.send(req, HttpResponse.BodyHandlers.ofString())
+println("Status\: $\{resp.statusCode()\}")
+```{
+=Status\: 404
+~No imprime nada\: send() lanza una excepción por el 404
+~Status\: 200
+~Status\: 0
+####Con HttpClient un código de error HTTP no es una excepción\: la respuesta llega y hay que mirar `statusCode()`. Las excepciones se reservan para fallos de red (por ejemplo, ConnectException si no hay servidor).
+}
+
+::t4-s2-04::[markdown]El servidor responde `404`. ¿Qué ocurre con este código de `HttpURLConnection`?
+```kotlin
+val conexion \= URI("http\://localhost\:8000/nada").toURL().openConnection() as HttpURLConnection
+conexion.requestMethod \= "GET"
+println(conexion.responseCode)
+val reader \= BufferedReader(InputStreamReader(conexion.inputStream))
+println(reader.readLine())
+```{
+=Imprime 404 y la lectura de inputStream lanza FileNotFoundException
+~Imprime 404 y después el cuerpo de la página de error
+~responseCode lanza una excepción y no imprime nada
+~Imprime 200 porque la conexión se estableció correctamente
+####responseCode devuelve 404 sin problema, pero `inputStream` solo sirve para respuestas correctas\: con un error lanza FileNotFoundException. Por eso el ejemplo del temario comprueba `responseCode \=\= 200` antes de leer. Verificado ejecutándolo.
+}
+
+::t4-s2-05::[markdown]¿Qué imprime este programa?
+```kotlin
+val req \= HttpRequest.newBuilder()
+    .uri(URI.create("http\://localhost\:8000/datos"))
+    .build()
+println(req.method())
+```{
+=GET
+~POST
+~null
+~No compila\: hay que llamar antes a .GET()
+####Si no se indica otro método, el builder crea una petición GET; `.GET()` solo lo hace explícito. Verificado ejecutándolo.
+}
+
+::t4-s2-06::[markdown]Un servidor devuelve `201` y el texto `método\:cuerpo` de lo que recibe. ¿Qué imprime este cliente?
+```kotlin
+val req \= HttpRequest.newBuilder()
+    .uri(URI.create("http\://localhost\:8000/eco"))
+    .POST(HttpRequest.BodyPublishers.ofString("dato"))
+    .build()
+val resp \= HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString())
+println("$\{resp.statusCode()\} $\{resp.body()\}")
+```{
+=201 POST\:dato
+~201 GET\:dato
+~200 POST\:
+~201 POST\:
+####POST envía datos en el cuerpo de la petición; el servidor ve el método POST y el cuerpo `dato`, y su respuesta se lee con `body()`. Verificado con un servidor local equivalente.
+}
+
+::t4-s2-07::[markdown]¿Qué imprime este programa?
+```kotlin
+val texto \= "¡Hola!"
+println("$\{texto.length\} $\{texto.toByteArray().size\}")
+```{
+=6 7
+~6 6
+~7 7
+~7 6
+####En UTF-8 el carácter "¡" ocupa dos bytes, así que el texto tiene 6 caracteres pero 7 bytes. Por eso `sendResponseHeaders` debe recibir la longitud en bytes. Verificado ejecutándolo.
+}
+
+::t4-s2-08::[markdown]¿Por qué `sendResponseHeaders(200, bytes.size.toLong())` recibe la longitud del cuerpo en bytes y no en caracteres?{
+=Porque es lo que se envía realmente por la red y un carácter puede ocupar más de un byte
+~Porque Kotlin no permite contar caracteres de un String
+~Porque HTTP solo admite cuerpos con caracteres ASCII
+~Porque la longitud se usa para elegir el código de estado
+####En UTF-8 un carácter como "¡" ocupa dos bytes; con una longitud mal indicada el mensaje podría quedar cortado o dar error.
+}
+
+::t4-s2-09::[markdown]¿Qué hace `HttpResponse.BodyHandlers.ofString()` al llamar a `cliente.send(...)`?{
+=Indica que queremos recibir el cuerpo como String, sin leerlo a mano
+~Convierte la petición en POST con un cuerpo de texto
+~Hace que send() no bloquee el hilo
+~Cifra el cuerpo de la respuesta
+####El manejador de cuerpo le dice a HttpClient cómo queremos recibir la respuesta, de modo que no hay que recorrer un InputStream línea a línea como con HttpURLConnection.
+}
+
+::t4-s2-10::[markdown]¿Cuál es la diferencia de enfoque principal entre Ktor Client y Retrofit?{
+=Ktor escribe cada petición en el código; Retrofit describe toda la API en una interfaz
+~Ktor solo funciona con HTTP y Retrofit con cualquier protocolo
+~Ktor es síncrono y Retrofit asíncrono
+~Ktor no puede deserializar JSON y Retrofit sí
+####Con Ktor se escribe `client.get(...)` en cada llamada, directo para unas pocas; con Retrofit las operaciones son métodos anotados de una interfaz, ordenado cuando hay muchas.
+}
+
+::t4-s2-11::[markdown]En este fragmento de Ktor, ¿qué ocurre mientras llega la respuesta?
+```kotlin
+val client \= HttpClient(CIO)
+val response\: HttpResponse \= client.get("https\://api.chucknorris.io/jokes/random")
+println(response.status)
+```{
+=La corrutina se suspende sin bloquear el hilo
+~Se bloquea el hilo actual igual que con HttpURLConnection
+~Se lanza un hilo nuevo del sistema operativo por petición
+~El programa continúa y response vale null hasta que llegue
+####Las peticiones de Ktor son funciones `suspend`\: la corrutina se suspende hasta que llega la respuesta y el hilo queda libre. (Ejemplo de lectura de código\: no ejecutable aquí sin Ktor ni red.)
+}
+
+::t4-s2-12::[markdown]¿Para qué sirve `ignoreUnknownKeys \= true` en este código de Ktor?
+```kotlin
+@Serializable
+data class Chiste(val id\: String, val value\: String)
+install(ContentNegotiation) \{
+    json(Json \{ ignoreUnknownKeys \= true \})
+\}
+```{
+=Evita que la conversión falle si el JSON trae campos que la clase no tiene
+~Permite que `id` y `value` sean nulos
+~Ignora los campos de la clase que no vengan en el JSON
+~Desactiva la comprobación del certificado HTTPS
+####Las APIs suelen devolver más campos de los que nos interesan; sin esta opción la deserialización fallaría al encontrar un campo desconocido. (Lectura de código\: Ktor no está disponible aquí.)
+}
+
+::t4-s2-13::[markdown]¿Para qué sirve devolver `Response<Usuario>` en lugar de `Usuario` en este método de Retrofit?
+```kotlin
+interface JsonPlaceholderApi \{
+    @GET("users/\{id\}")
+    suspend fun getUsuario(@Path("id") id\: Int)\: Response<Usuario>
+\}
+```{
+=Para poder consultar el código de estado (`isSuccessful`, `code()`)
+~Para que la llamada sea síncrona
+~Para que Retrofit no necesite convertidor JSON
+~Para evitar tener que declarar la función como `suspend`
+####Devolver `T` directamente es lo habitual; `Response<T>` se usa cuando queremos mirar el código de estado. (Lectura de código\: Retrofit no está disponible aquí.)
+}
+
+::t4-s2-14::[markdown]¿Qué particularidad tiene FTP frente a HTTP en cuanto a conexiones?{
+=Usa un canal de control para las órdenes y una conexión de datos aparte por cada transferencia
+~Usa una única conexión UDP para todo
+~Abre una conexión nueva por cada orden y no mantiene sesión
+~Usa una conexión cifrada por defecto
+####Esa complejidad (dos canales, sesión con usuario y carpeta actual) es la razón de usar una librería como Apache Commons Net en lugar de sockets.
+}
+
+::t4-s2-15::[markdown]¿En qué se diferencian FTPS y SFTP?{
+=FTPS es FTP sobre TLS; SFTP transfiere ficheros sobre SSH y es un protocolo distinto
+~FTPS es FTP sobre SSH; SFTP es FTP sobre TLS
+~Son el mismo protocolo con distinto nombre
+~FTPS no cifra los datos y SFTP sí
+####Ambos cifran, a diferencia del FTP original. FTPS se usa en Commons Net con `FTPSClient`.
+}
+
+::t4-s2-16::[markdown]Una aplicación quiere enviar correos por Gmail con Jakarta Mail. ¿Qué debe hacer con las credenciales?{
+=Usar una contraseña de aplicación (o OAuth 2.0) y leerla de una variable de entorno
+~Usar la contraseña normal de la cuenta escrita en el código
+~Enviarla en claro porque SMTP la cifra siempre
+~No necesita credenciales para enviar
+####Los proveedores ya no permiten SMTP con la contraseña normal\: hay que activar la verificación en dos pasos y generar una contraseña de aplicación. Y nunca se escribe en el código ni se sube al repositorio.
+}
+
+::t4-s2-17::[markdown]En este código de Jakarta Mail, ¿qué efecto tiene la propiedad `mail.smtp.starttls.enable`?
+```kotlin
+val props \= Properties()
+props["mail.smtp.host"] \= "smtp.gmail.com"
+props["mail.smtp.port"] \= "587"
+props["mail.smtp.auth"] \= "true"
+props["mail.smtp.starttls.enable"] \= "true"
+```{
+=Protege la conexión con TLS antes de enviar las credenciales
+~Activa la autenticación con usuario y contraseña
+~Selecciona el puerto 587 automáticamente
+~Cifra el contenido del correo para que solo lo lea el destinatario
+####La autenticación la activa `mail.smtp.auth`; starttls protege el canal con el servidor de correo. (Lectura de código\: Jakarta Mail no está disponible aquí.)
+}
+
+::t4-s2-18::[markdown]¿Por qué hay que definir delimitadores al diseñar un protocolo propio sobre TCP?{
+=Porque TCP solo transmite un flujo de bytes, sin límites entre mensajes
+~Porque TCP descarta los mensajes sin delimitador
+~Porque sin ellos no se pueden usar sockets
+~Porque los delimitadores cifran el mensaje
+####El servidor necesita saber dónde termina un mensaje\: con un salto de línea, una longitud fija o una longitud indicada al inicio.
+}
+
+::t4-s2-19::[markdown]Un servicio no guarda nada de cada cliente entre peticiones. ¿Qué ventaja tiene frente a uno con estado?{
+=Cualquier servidor puede atender cualquier petición, lo que facilita crecer
+~Los mensajes pueden ser más cortos
+~El servidor recuerda quién ha iniciado sesión
+~No necesita ningún formato de mensaje
+####Sin estado, cada petición debe incluir todo lo necesario; con estado, los mensajes son más cortos pero el servidor debe recordar a cada cliente.
+}
+
+::t4-s2-20::[markdown]Se debe elegir entre un formato de mensaje de texto (JSON) y uno binario para un protocolo propio. ¿Qué compromiso hay?{
+=El texto es más fácil de leer y depurar; el binario ocupa menos y se procesa más rápido
+~El texto ocupa menos que el binario
+~El binario se puede depurar con `nc` y el texto no
+~El texto solo funciona sobre HTTP
+####Por eso un sensor que debe enviar el mínimo de datos puede preferir binario, mientras que una API REST usa JSON.
+}
+
+::t4-s2-21::[markdown]Marque las opciones para clientes HTTP que vienen incluidas en el propio JDK\:{
+~%50%`HttpURLConnection`
+~%50%`HttpClient` de `java.net.http`
+~%-100%Ktor Client
+~%-100%Retrofit
+####Ktor y Retrofit son librerías de terceros que hay que añadir como dependencia.
+}
+
+::t4-s2-22::[markdown]Marque las prácticas correctas para enviar correo con SMTP desde una aplicación\:{
+~%33.33333%Activar la verificación en dos pasos y usar una contraseña de aplicación
+~%33.33333%Autenticarse con OAuth 2.0 si el proveedor lo ofrece
+~%33.33333%Leer la contraseña de una variable de entorno
+~%-100%Escribir la contraseña en el código para no olvidarla
+~%-100%Usar la contraseña normal de la cuenta de Gmail
+####La contraseña nunca debe estar en el código ni en el repositorio.
+}
+
+::t4-s2-23::[markdown]Código de estado HTTP que indica que el recurso no existe (número)\:{
+=404
+####200 es éxito, 404 recurso inexistente y 500 fallo del servidor.
+}
+
+::t4-s2-24::[markdown]Clase del JDK (paquete `com.sun.net.httpserver`) para crear un servidor HTTP ligero sin Tomcat ni Apache\:{
+=HttpServer
+=com.sun.net.httpserver.HttpServer
+####Cada ruta se asocia a su código con `createContext`.
+}
+
+::t4-s2-25::[markdown]Nombre del motor de Ktor Client usado en los ejemplos (`HttpClient(...)`; siglas de Coroutine I/O)\:{
+=CIO
+####El motor es la parte que hace realmente la comunicación y se puede cambiar según la plataforma sin modificar el resto.
+}
+
+::t4-s2-26::[markdown]Librería de Apache (nombre habitual de dos palabras tras "Apache") que se utiliza en Java/Kotlin para tener un cliente FTP completo\:{
+=Commons Net
+=Apache Commons Net
+=commons-net
+####La librería estándar no incluye un cliente FTP completo.
+}
+
+::t4-s2-27::[markdown]Para código nuevo se recomienda `HttpURLConnection` frente a `HttpClient` del JDK.{F
+####`HttpURLConnection` es la opción clásica, útil para código antiguo; para código nuevo hay opciones mejores.
+}
+
+::t4-s2-28::[markdown]En `HttpClient`, la llamada `send()` bloquea el hilo hasta recibir la respuesta.{T
+####Es la versión síncrona; para no bloquear se usarían las operaciones asíncronas del cliente.
+}
+
+::t4-s2-29::[markdown]Ktor Client es multiplataforma (JVM, Android, iOS, JS, Native), mientras que Retrofit está pensado para la JVM y Android.{T
+####Por eso Ktor encaja en proyectos Kotlin Multiplatform que comparten el código de red.
+}
+
+::t4-s2-30::[markdown]SFTP es simplemente FTP protegido con TLS.{F
+####Eso es FTPS. SFTP funciona sobre SSH y es un protocolo distinto.
+}

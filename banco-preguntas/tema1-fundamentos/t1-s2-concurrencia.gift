@@ -1,0 +1,212 @@
+::t1-s2-01::[markdown]Cocinas tú solo\: pones agua a hervir y, mientras se calienta, cortas la verdura y remueves la salsa. ¿Qué describe esta situación?{
+=Concurrencia\: varias tareas progresan alternando entre ellas, aunque solo haces una cosa en cada instante
+~Paralelismo\: las tres tareas se ejecutan realmente al mismo tiempo
+~Programación distribuida\: cada tarea se hace en una máquina distinta
+~Programación secuencial\: las instrucciones se ejecutan siempre en el mismo orden
+####La concurrencia es la capacidad de gestionar varias tareas que progresan durante el mismo periodo, intercalándolas (*interleaving*). En el paralelismo cocinarían dos personas a la vez.
+}
+
+::t1-s2-02::[markdown]¿Cuál es la diferencia entre concurrencia y paralelismo?{
+=La concurrencia se refiere a cómo se organizan varias tareas, y el paralelismo, a cómo se ejecutan físicamente a la vez
+~La concurrencia exige varios núcleos y el paralelismo funciona en un solo núcleo
+~La concurrencia es la ejecución en varias máquinas y el paralelismo en una sola
+~No hay diferencia\: son dos nombres para la misma idea
+####Un programa concurrente puede funcionar en un solo núcleo, alternando tareas, o aprovechar varios núcleos para ejecutarlas en paralelo si están disponibles.
+}
+
+::t1-s2-03::[markdown]Un procesador se anuncia como "8 núcleos y 16 hilos". ¿Qué significa?{
+=Tiene 8 núcleos físicos y, gracias a técnicas como el hyper-threading, cada uno puede atender 2 hilos a la vez
+~Tiene 16 núcleos físicos, pero solo 8 pueden estar activos
+~Tiene 8 núcleos y cada hilo es un proceso independiente del sistema operativo
+~Tiene 16 núcleos y cada uno ejecuta la mitad de un hilo
+####Núcleo e hilo no son lo mismo\: el núcleo es la unidad física de procesamiento y el hilo es una unidad de ejecución dentro de un proceso.
+}
+
+::t1-s2-04::[markdown]Un servidor pasa mucho tiempo esperando las respuestas de la base de datos y solo dispone de un núcleo. ¿Qué enfoque le ayuda más?{
+=La concurrencia, porque permite aprovechar las esperas para atender otras tareas
+~El paralelismo, porque necesita varios núcleos para esperar más deprisa
+~La programación distribuida, porque un solo núcleo no admite concurrencia
+~Ninguno\: con un solo núcleo no se puede mejorar nada
+####Si las tareas pasan mucho tiempo esperando, la concurrencia aprovecha esas esperas aunque solo haya un núcleo.
+}
+
+::t1-s2-05::[markdown]Se debe renderizar un vídeo, una tarea con muchos cálculos. ¿Qué lo acelera más?{
+=Tener varios núcleos trabajando a la vez en partes del vídeo
+~Alternar entre tareas mientras se espera a la base de datos
+~Añadir más servidores de bases de datos
+~Aumentar el número de tareas intercaladas en un solo núcleo
+####Con tareas de cálculo intensivo no hay esperas que aprovechar\: lo que acelera el trabajo es ejecutar partes a la vez en varios núcleos.
+}
+
+::t1-s2-06::[markdown]Un reproductor de música sigue sonando mientras el usuario busca otra canción, y el orden en que el sistema intercala las tareas puede variar entre ejecuciones. ¿Qué característica de la programación concurrente ilustra?{
+=Interleaving (intercalado de tareas)
+~Sincronización
+~Escalabilidad
+~Desempeño
+####En el interleaving, las tareas se ejecutan de manera intercalada y el sistema decide cómo; ese orden puede variar de una ejecución a otra.
+}
+
+::t1-s2-07::[markdown]Dos tareas modifican el mismo saldo y deben hacerlo por turnos para mantener la consistencia de los datos. ¿Qué característica ilustra?{
+=Sincronización
+~Interleaving
+~Escalabilidad
+~Desempeño
+####Es necesario coordinar el acceso a recursos compartidos para evitar condiciones de carrera y garantizar la consistencia de los datos.
+}
+
+::t1-s2-08::[markdown]Una tienda online añade más servidores durante las rebajas. ¿Qué característica de la programación concurrente ilustra?{
+=Escalabilidad en entornos distribuidos
+~Sincronización de recursos compartidos
+~Interleaving en un solo núcleo
+~Condición de carrera
+####Las aplicaciones concurrentes pueden escalar mejor en entornos distribuidos, donde varias instancias se ejecutan en diferentes nodos.
+}
+
+::t1-s2-09::[markdown]Dos personas compran a la vez la última entrada de un concierto\: ambas consultan que queda una y las dos la compran. ¿Cómo se llama este problema?{
+=Condición de carrera (*race condition*)
+~Interleaving
+~Latencia
+~Inanición
+####Dos o más tareas acceden a un recurso compartido y lo cambian al mismo tiempo sin sincronizar. El resultado depende de quién gane la "carrera".
+}
+
+::t1-s2-10::[markdown]¿Por qué los errores de condición de carrera son difíciles de reproducir?{
+=Porque el resultado depende del orden en que se ejecutan los hilos, que puede variar de una ejecución a otra
+~Porque solo aparecen en sistemas con un único núcleo
+~Porque el compilador los elimina al optimizar el código
+~Porque solo ocurren en entornos distribuidos
+####Si el acceso no está sincronizado, el resultado final puede depender del orden de ejecución, lo que lleva a errores difíciles de reproducir.
+}
+
+::t1-s2-11::[markdown]En un sistema distribuido, ¿qué es un nodo?{
+=Una instancia individual de un componente de la aplicación que se ejecuta en una máquina específica
+~Un núcleo físico del procesador de la máquina principal
+~Un hilo que comparte memoria con otros hilos
+~La conexión de red entre dos máquinas
+####Cada nodo puede tener su propia memoria y recursos y se comunica con los demás a través de la red.
+}
+
+::t1-s2-12::[markdown]Una aplicación gráfica sigue respondiendo a los clics mientras carga datos en segundo plano. ¿A qué ámbito de la programación concurrente corresponde?{
+=Interacción con el usuario
+~Sistemas operativos
+~Procesamiento de datos
+~Sistemas distribuidos
+####En aplicaciones con interfaz gráfica se usa la concurrencia para mantener la interfaz receptiva mientras se hacen operaciones en segundo plano.
+}
+
+::t1-s2-13::[markdown]Un servidor web atiende cada solicitud con un hilo o proceso independiente. ¿Qué mejora se busca?{
+=La capacidad de respuesta y el rendimiento al manejar muchas solicitudes simultáneamente
+~La tolerancia a fallos mediante varias máquinas
+~Evitar totalmente el uso de memoria compartida
+~Que las solicitudes se ejecuten siempre en el mismo orden
+####Es el ámbito de las aplicaciones web\: atender solicitudes de varios usuarios a la vez.
+}
+
+::t1-s2-14::[markdown]Se debe aplicar un filtro a una imagen grande dividiéndola en trozos que se procesan a la vez. La imagen cabe en la memoria de una sola máquina. ¿Qué enfoque es más simple?{
+=Programación paralela en una máquina con varios núcleos
+~Programación distribuida en varias máquinas
+~Programación secuencial con un solo hilo
+~Programación distribuida con comunicación por mensajes
+####Para elegir, la pregunta es si una sola máquina es suficiente. Si lo es, la opción paralela es más simple.
+}
+
+::t1-s2-15::[markdown]Una web con millones de usuarios repartidos por todo el mundo debe seguir funcionando aunque se caiga una máquina. ¿Qué hace falta?{
+=Programación distribuida\: repartir el servicio entre varias máquinas
+~Programación paralela en una máquina más potente
+~Programación secuencial para evitar errores de sincronización
+~Aumentar el número de núcleos de la máquina actual
+####Si los usuarios están en lugares distintos o el servicio debe seguir funcionando aunque una máquina se caiga, hace falta distribuir.
+}
+
+::t1-s2-16::[markdown]En programación paralela las tareas suelen compartir memoria; en programación distribuida, ¿cómo comparten información?{
+=Enviándose mensajes por la red, que es más lenta y puede fallar
+~Escribiendo en la memoria de la máquina con más núcleos
+~Usando variables compartidas entre todos los nodos
+~No comparten información, cada nodo trabaja de forma aislada
+####En la distribuida cada máquina tiene su propia memoria, así que la única forma de compartir información es mediante mensajes.
+}
+
+::t1-s2-17::[markdown]Un equipo duplica el número de núcleos de la máquina, pero el programa paralelo no tarda la mitad. ¿Qué desventaja lo explica?{
+=La sobrecarga de comunicación y coordinación entre hilos o procesos
+~La latencia de la red entre nodos
+~La falta de escalabilidad de los sistemas distribuidos
+~El interleaving en un solo núcleo
+####Es como tener tantos cocineros en una cocina pequeña que pasan más tiempo coordinándose que cocinando.
+}
+
+::t1-s2-18::[markdown]Si actualizas tu perfil y el cambio tarda en llegar a otro servidor, durante un momento dos usuarios ven datos distintos. ¿Qué desventaja de la programación distribuida ilustra?{
+=La complejidad de gestión\: sincronización y coherencia de datos
+~La latencia por el tiempo de lectura de la memoria
+~La menor escalabilidad respecto a la paralela
+~La imposibilidad de tolerar fallos
+####La gestión de un sistema distribuido es más compleja que la de uno centralizado, especialmente en sincronización y coherencia.
+}
+
+::t1-s2-19::[markdown]Marque las características de la programación concurrente que cita el temario\:{
+~%25%Interleaving
+~%25%Sincronización
+~%25%Desempeño
+~%25%Escalabilidad
+~%-100%Ejecución siempre en el mismo orden
+####En un programa secuencial las instrucciones se ejecutan siempre en el mismo orden; eso deja de ser así en cuanto hay varias tareas a la vez.
+}
+
+::t1-s2-20::[markdown]Marque los ámbitos de aplicación de la programación concurrente que cita el temario\:{
+~%25%Sistemas operativos
+~%25%Aplicaciones web
+~%25%Procesamiento de datos
+~%25%Interacción con el usuario
+~%-100%Cálculo exclusivo con un único hilo de ejecución
+####También se cita los sistemas distribuidos, donde la concurrencia es esencial para coordinar la comunicación entre nodos.
+}
+
+::t1-s2-21::[markdown]Marque las ventajas de la programación paralela\:{
+~%33.33333%Mejora del rendimiento en tareas intensivas en cómputo
+~%33.33333%Mejor aprovechamiento de los recursos del sistema
+~%33.33333%Escala más fácilmente para aprovechar hardware adicional
+~%-100%Es más simple de depurar que la programación secuencial
+~%-100%No requiere ninguna comunicación entre tareas
+####Entre sus desventajas están la complejidad, la dificultad de depuración y la sobrecarga de comunicación.
+}
+
+::t1-s2-22::[markdown]Marque las diferencias correctas entre programación paralela y distribuida\:{
+~%33.33333%La paralela se ejecuta normalmente en una máquina con varios núcleos
+~%33.33333%La distribuida comunica las tareas mediante mensajes por la red
+~%33.33333%La distribuida aumenta su capacidad añadiendo más máquinas
+~%-100%La paralela tolera mejor que se caiga una máquina, porque las demás siguen funcionando
+~%-100%La paralela aumenta su capacidad añadiendo más máquinas a la red
+####En la paralela, si falla la máquina se detiene todo; en la distribuida las demás pueden seguir funcionando.
+}
+
+::t1-s2-23::[markdown]Nombre en inglés del intercalado de tareas con el que la concurrencia da la impresión de ejecución simultánea (una palabra)\:{
+=interleaving
+####El sistema alterna entre diferentes tareas en ejecución.
+}
+
+::t1-s2-24::[markdown]Situación en la que dos o más hilos modifican a la vez un recurso compartido sin sincronizar y el resultado depende del orden de ejecución (dos palabras, en español)\:{
+=condición de carrera
+=condicion de carrera
+=race condition
+=condiciones de carrera
+####Se llama condición de carrera o *race condition*.
+}
+
+::t1-s2-25::[markdown]Técnica por la que cada núcleo físico puede atender 2 hilos a la vez (nombre en inglés)\:{
+=hyper-threading
+=hyperthreading
+=hyper threading
+####Por eso un procesador de 8 núcleos puede anunciarse con 16 hilos.
+}
+
+::t1-s2-26::[markdown]Desventaja de la programación distribuida debida al tiempo que tarda un dato en viajar por la red entre nodos (una palabra)\:{
+=latencia
+####Enviar un dato por la red es muchísimo más lento que leerlo de la memoria.
+}
+
+::t1-s2-27::[markdown]Un programa concurrente solo puede ejecutarse si el equipo dispone de varios núcleos.{F
+####Puede funcionar en un solo núcleo, alternando las tareas.
+}
+
+::t1-s2-28::[markdown]En un sistema distribuido, si falla una máquina, las demás pueden seguir funcionando.{T
+####Es una de sus ventajas, la tolerancia a fallos\: si un servidor se avería, otro puede atender sus peticiones.
+}

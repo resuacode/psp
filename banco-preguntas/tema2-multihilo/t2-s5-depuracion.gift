@@ -1,0 +1,317 @@
+::t2-s5-01::[markdown]Un error aparece una vez a la semana en producción y nunca en tu ordenador al intentar reproducirlo. ¿Qué característica de la depuración multihilo lo explica mejor?{
+=El no determinismo\: el orden en que se intercalan los hilos cambia en cada ejecución
+~Los hilos se ejecutan siempre en el orden en que se crean, pero tu equipo es más lento
+~La JVM descarta los errores que no puede reproducir
+~Los errores de concurrencia solo existen con más de 1000 hilos
+####Con varios hilos, repetir los mismos pasos no garantiza el mismo resultado\: solo falla cuando se da la intercalación concreta que provoca el error.
+}
+
+::t2-s5-02::[markdown]Dos hilos ejecutan este código a la vez sobre la misma variable. ¿Qué valores finales de `sharedValue` son posibles?
+```kotlin
+var sharedValue \= 0
+fun problematicCode() \{
+    repeat(2) \{
+        Thread \{
+            val temp \= sharedValue
+            Thread.sleep(1)
+            sharedValue \= temp + 1
+        \}.start()
+    \}
+\}
+```{
+=1 o 2, según cuándo lea cada hilo la variable
+~Siempre 2, porque cada hilo suma 1
+~Siempre 1, porque el segundo hilo sobrescribe al primero
+~0, 1 o 2, según el orden en que se creen los hilos
+####Si ambos leen 0 antes de que escriba cualquiera de los dos, ambos escriben 1 y se pierde una suma. Si uno lee después de que el otro escriba, el resultado es 2.
+}
+
+::t2-s5-03::[markdown]Añades un `println()` para investigar un error y este desaparece. ¿Qué conclusión es la correcta?{
+=Es un heisenbug\: el println cambia los tiempos y el error puede seguir oculto
+~El error estaba en el println y queda solucionado
+~El error era de la JVM y no del programa
+~El error era de memoria y println libera memoria
+####Que el error desaparezca al observarlo no significa que esté arreglado\: añadir logs o breakpoints cambia los tiempos y la intercalación de los hilos.
+}
+
+::t2-s5-04::[markdown]Una aplicación se queda parada sin consumir CPU. Según la tabla de síntomas, ¿qué conviene probar primero?{
+=Un volcado de hilos (thread dump) para ver si hay un interbloqueo
+~Un test de estrés con muchos hilos
+~Un punto de interrupción condicional
+~Añadir más logs y esperar a que se repita
+####Si el programa está parado no escribe en el log, pero el volcado muestra dónde espera cada hilo y si hay un deadlock.
+}
+
+::t2-s5-05::[markdown]Solo uno de los 50 hilos de un programa falla. ¿Qué técnica evita parar a los 49 restantes en cada breakpoint?{
+=Un punto de interrupción condicional (p. ej. por nombre de hilo)
+~Un breakpoint normal en la primera línea del hilo
+~Un test de estrés
+~Una instrumentación con propiedades del sistema
+####El breakpoint condicional solo se activa si se cumple la condición, por ejemplo que el hilo tenga un nombre concreto. Por eso conviene poner nombres a los hilos.
+}
+
+::t2-s5-06::[markdown]En una JVM recién iniciada, ¿qué imprime este programa?
+```kotlin
+fun main() \{
+    val ts \= List(6) \{ Thread \{ \} \}
+    println(ts.last().name)
+\}
+```{
+=Thread-5
+~Thread-6
+~Thread-1
+~main
+####Los hilos sin nombre se numeran desde 0\: el sexto es Thread-5. Por eso el breakpoint condicional del temario espera "Thread-5" para id \= 5.
+}
+
+::t2-s5-07::[markdown]En un thread dump aparecen muchos hilos en estado `BLOCKED` en la misma línea de código. ¿Qué puede indicar?{
+=Un cuello de botella o un posible interbloqueo en ese punto
+~Que esos hilos han terminado correctamente
+~Que el garbage collector los ha eliminado
+~Que están ejecutando trabajo de CPU a máxima velocidad
+####BLOCKED significa que el hilo espera conseguir un lock; si muchos esperan en la misma línea, ahí hay contención o un deadlock.
+}
+
+::t2-s5-08::[markdown]La depuración está desactivada (no se pasa `-Ddebug.enabled\=true`). ¿Qué imprime este programa?
+```kotlin
+object DebugConfig \{
+    var enabled \= System.getProperty("debug.enabled", "false").toBoolean()
+\}
+inline fun debugLog(message\: () -> String) \{
+    if (DebugConfig.enabled) println("[DEBUG] " + message())
+\}
+var evaluaciones \= 0
+fun main() \{
+    debugLog \{ evaluaciones++; "mensaje" \}
+    println(evaluaciones)
+\}
+```{
+=0
+~1
+~[DEBUG] mensaje y después 1
+~No compila, porque la lambda modifica una variable
+####El mensaje se pasa como lambda y solo se ejecuta si la depuración está activa. Con ella desactivada ni siquiera se construye el texto.
+}
+
+::t2-s5-09::[markdown]Se ejecuta con `java -cp x.jar MainKt` (sin la opción `-ea`). ¿Qué imprime?
+```kotlin
+fun main() \{
+    try \{
+        assert(1 > 2) \{ "Debe tener el lock" \}
+        println("sin error")
+    \} catch (e\: AssertionError) \{
+        println("AssertionError\: " + e.message)
+    \}
+\}
+```{
+=sin error
+~AssertionError\: Debe tener el lock
+~No compila, porque 1 > 2 siempre es falso
+~IllegalArgumentException\: Debe tener el lock
+####`assert` solo se comprueba si la JVM se lanza con -ea (lo habitual durante el desarrollo). Sin esa opción, no hace nada.
+}
+
+::t2-s5-10::[markdown]¿Qué imprime este programa?
+```kotlin
+class ThreadSafeContainer<T> \{
+    private val items \= mutableListOf<T>()
+    private val lock \= Any()
+    fun add(item\: T) \{ synchronized(lock) \{ items.add(item) \} \}
+    fun get(index\: Int)\: T \{
+        synchronized(lock) \{
+            require(index in items.indices) \{ "Índice fuera de rango\: $index" \}
+            return items[index]
+        \}
+    \}
+\}
+fun main() \{
+    val c \= ThreadSafeContainer<Int>()
+    c.add(1)
+    try \{
+        c.get(5)
+    \} catch (e\: Exception) \{
+        println(e\:\:class.simpleName + "\: " + e.message)
+    \}
+\}
+```{
+=IllegalArgumentException\: Índice fuera de rango\: 5
+~IndexOutOfBoundsException\: Índice fuera de rango\: 5
+~AssertionError\: Índice fuera de rango\: 5
+~No imprime nada, porque require solo actúa con -ea
+####`require` valida los datos que pasa quien llama y está siempre activo\: lanza IllegalArgumentException. `assert` es el que necesita -ea.
+}
+
+::t2-s5-11::[markdown]En el código de `ThreadSafeContainer`, ¿para qué se usa `assert` y para qué `require`?{
+=`assert` comprueba algo que debería ser siempre cierto si nuestro código es correcto; `require` valida los datos de quien llama
+~`assert` valida los datos de quien llama; `require` comprueba que se tiene el lock
+~Ambos hacen lo mismo, pero `require` es más rápido
+~`assert` está siempre activo y `require` solo con -ea
+####assert es una comprobación interna (solo con -ea); require valida argumentos y siempre está activo.
+}
+
+::t2-s5-12::[markdown]¿Qué imprime este test de estrés (fuera de JUnit, solo el cuerpo)?
+```kotlin
+val counter \= AtomicInteger(0)
+val latch \= CountDownLatch(100)
+repeat(100) \{
+    Thread \{
+        repeat(1000) \{ counter.incrementAndGet() \}
+        latch.countDown()
+    \}.start()
+\}
+latch.await()
+println(counter.get())
+```{
+=100000
+~Un valor menor que 100000, porque se pierden incrementos
+~1000
+~Un valor distinto en cada ejecución
+####AtomicInteger hace cada incremento de forma atómica y el latch espera a que terminen los 100 hilos\: el total siempre es 100 x 1000.
+}
+
+::t2-s5-13::[markdown]Un test concurrente con 100 hilos pasa en las 50 ejecuciones. ¿Qué se puede afirmar?{
+=Nada definitivo\: quizá no se ha dado nunca la intercalación que provoca el error
+~Que el código es correcto y thread-safe
+~Que no hay condiciones de carrera, pero sí podría haber interbloqueos
+~Que el error solo puede aparecer en producción por la carga
+####Que un test pase no demuestra que el código sea correcto. Por eso las estrategias de testing buscan aumentar la probabilidad de que los errores aparezcan.
+}
+
+::t2-s5-14::[markdown]Un test usa `assertTimeoutPreemptively` y otro `assertTimeout`. El código sí tiene un interbloqueo real. ¿Qué ocurre?{
+=El primero aborta el bloque y falla; el segundo espera y se queda colgado
+~Ambos fallan a los 5 segundos
+~El primero se queda colgado y el segundo falla
+~Ambos pasan, porque el interbloqueo no lanza excepción
+####`assertTimeoutPreemptively` ejecuta el bloque aparte y lo aborta al cumplirse el plazo; `assertTimeout` espera a que termine para medir cuánto ha tardado.
+}
+
+::t2-s5-15::[markdown]¿Qué imprime este programa, en el que no hay ningún interbloqueo?
+```kotlin
+import java.lang.management.ManagementFactory
+fun main() \{
+    val bean \= ManagementFactory.getThreadMXBean()
+    println(bean.findDeadlockedThreads())
+\}
+```{
+=null
+~[]
+~0
+~Lanza IllegalStateException
+####findDeadlockedThreads() devuelve null si no hay hilos en interbloqueo; si los hay, devuelve un array con sus identificadores.
+}
+
+::t2-s5-16::[markdown]En una caché thread-safe, ¿por qué es incorrecto `if (!cache.contains(key)) cache.put(key, value)`?{
+=Entre contains y put otro hilo puede añadir la misma clave\: es un "comprobar y actuar" no atómico
+~Porque contains bloquea la caché para siempre
+~Porque put no es thread-safe en ninguna caché
+~Porque la caché solo permite acceder desde un hilo
+####Cada operación es segura por separado, pero la combinación no. La solución es una operación atómica como `putIfAbsent`.
+}
+
+::t2-s5-17::[markdown]En `badExample`, el `fetchData()` y el `processData()` están dentro del `synchronized`. ¿Cuál es el problema?{
+=Mientras uno trabaja con operaciones lentas, los demás esperan y en la práctica van de uno en uno
+~El código lanza una excepción, porque no se puede llamar a funciones dentro de synchronized
+~Los datos se corrompen, porque faltan locks
+~El lock se libera antes de tiempo
+####Hay que minimizar la sección crítica\: dejar fuera todo lo que no acceda al dato compartido y sincronizar solo `updateResult`.
+}
+
+::t2-s5-18::[markdown]Dos hilos adquieren los locks siempre en el mismo orden y se espera como máximo 3 s a cada uno. ¿Qué imprime este programa?
+```kotlin
+val a \= Any()
+val c \= Any()
+val ts \= List(2) \{
+    Thread \{
+        synchronized(a) \{
+            Thread.sleep(10)
+            synchronized(c) \{ \}
+        \}
+    \}
+\}
+ts.forEach \{ it.start() \}
+ts.forEach \{ it.join(3000) \}
+println(ts.map \{ it.isAlive \})
+```{
+=[false, false]
+~[true, true]
+~[true, false]
+~Nada\: el programa se queda en un interbloqueo
+####Con un orden consistente de adquisición no hay interbloqueo\: ambos hilos terminan enseguida. Es lo que se documenta con "orderLock -> inventoryLock".
+}
+
+::t2-s5-19::[markdown]Marca las acciones que pueden alterar los tiempos de un programa y ocultar un heisenbug\:{
+~%33.33333%Añadir un `println()` dentro del hilo
+~%33.33333%Detener el programa en un breakpoint
+~%33.33333%Añadir mucho logging con escritura a fichero
+~%-100%Cambiar el nombre de una variable local
+~%-100%Añadir un comentario al código
+####Todo lo que cambia el momento en que los hilos ejecutan sus instrucciones cambia la intercalación. Renombrar o comentar no tiene efecto en la ejecución.
+}
+
+::t2-s5-20::[markdown]Marca las herramientas con las que se puede observar una JVM en marcha sin modificar el código\:{
+~%25%`jps -l`
+~%25%`jcmd <PID> Thread.print`
+~%25%VisualVM
+~%25%JConsole
+~%-100%`debugLog \{ ... \}` dentro del código
+~%-100%`@RepeatedTest(100)`
+####Las técnicas que añaden código (instrumentación, tests) requieren modificarlo; jps, jcmd, VisualVM y JConsole se conectan desde fuera.
+}
+
+::t2-s5-21::[markdown]Marca lo que conviene documentar sobre una clase multihilo\:{
+~%25%Si es thread-safe o no
+~%25%Qué lock protege cada dato
+~%25%El orden de adquisición de los locks
+~%25%Qué métodos pueden bloquearse y cuándo
+~%-100%El nombre del autor de cada método
+~%-100%El número de hilos del equipo de desarrollo
+####Estas reglas no se ven al leer el código y un cambio aparentemente inofensivo puede romperlas, con errores que tardan en aparecer.
+}
+
+::t2-s5-22::[markdown]Marca los elementos del checklist de depuración multihilo\:{
+~%25%Orden consistente de locks para evitar deadlocks
+~%25%Política de threading documentada
+~%25%Tests que incluyen casos de concurrencia
+~%25%Uso de colecciones concurrentes donde sea apropiado
+~%-100%Eliminar todos los logs para no alterar los tiempos
+~%-100%Probar el código solo con un hilo
+####El checklist pide logs suficientes y pruebas bajo carga concurrente, no lo contrario.
+}
+
+::t2-s5-23::[markdown]Comando de las herramientas del JDK que lista los procesos Java y su PID (una palabra)\:{
+=jps
+=jps -l
+####Después se usa `jcmd <PID> Thread.print` para volcar los hilos.
+}
+
+::t2-s5-24::[markdown]Opción de la JVM (con guion) que activa la comprobación de `assert`\:{
+=-ea
+=ea
+=-enableassertions
+####Se suele activar durante el desarrollo; en producción las aserciones suelen estar desactivadas.
+}
+
+::t2-s5-25::[markdown]Tipo de error concurrente que desaparece o cambia cuando se intenta observarlo con logs o breakpoints (una palabra)\:{
+=heisenbug
+=heisenbugs
+####Toma el nombre de Heisenberg\: observar el programa altera los tiempos y, con ellos, el error.
+}
+
+::t2-s5-26::[markdown]¿Cómo se llama la "foto" del estado de todos los hilos de una JVM en un momento dado? (dos palabras, en inglés o en español){
+=thread dump
+=volcado de hilos
+=volcado de threads
+####Muestra en qué estado está cada hilo y qué línea ejecuta; es la herramienta a la que recurrir cuando la aplicación se queda colgada.
+}
+
+::t2-s5-27::[markdown]Un breakpoint normal detiene a todos los hilos que pasan por él y, además, puede cambiar por completo el orden de ejecución.{T
+####Por eso se prefieren los breakpoints condicionales, que solo se activan cuando se cumple una condición.
+}
+
+::t2-s5-28::[markdown]`assert` está siempre activo, como `require`.{F
+####`assert` solo se comprueba con la opción -ea de la JVM; `require` siempre está activo.
+}
+
+::t2-s5-29::[markdown]En los tests de estrés se ponen muchos hilos a trabajar sobre el mismo dato para provocar conflictos que con pocos hilos casi nunca se darían.{T
+####Al final se comprueba un resultado conocido\: si se pierde algún incremento, el total no coincide.
+}

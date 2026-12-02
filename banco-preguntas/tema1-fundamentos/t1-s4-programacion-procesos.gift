@@ -1,0 +1,339 @@
+::t1-s4-01::[markdown]Un programa debe procesar ficheros que podrían estar corruptos y no queremos que un fallo detenga la aplicación principal. ¿Qué enfoque propone el apartado?{
+=Procesarlos en un proceso hijo aparte, de modo que si falla el principal siga funcionando
+~Procesarlos en el mismo proceso usando un bloque try/catch muy amplio
+~Procesarlos siempre con `Runtime.exec(String)` para evitar errores
+~Cargarlos en memoria compartida para que nadie los modifique
+####Uno de los dos motivos para lanzar procesos es aislar el trabajo\: el hijo tiene su propia memoria y, si falla, el padre sigue funcionando.
+}
+
+::t1-s4-02::[markdown]El padre quiere leer lo que el hijo escribe por su salida estándar. ¿Qué propiedad de `Process` debe usar?{
+=`inputStream`, porque los nombres se ven desde el punto de vista del padre
+~`outputStream`, porque es la salida del hijo
+~`errorStream`, porque es el flujo principal del hijo
+~`inputStream`, porque es la entrada del hijo
+####La salida del hijo es, para el padre, algo que entra\: se lee con `inputStream`. Para escribir en la entrada del hijo se usa `outputStream`.
+}
+
+::t1-s4-03::[markdown]¿Qué imprime este programa (en Linux)?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("echo", "hola mundo").start()
+    println(p.inputStream.bufferedReader().readText().trim())
+    println(p.waitFor())
+\}
+```{
+=`hola mundo` y después `0`
+~`hola` y después `mundo`
+~`hola mundo` y después `1`
+~No imprime nada, porque la salida del hijo no se puede leer
+####El padre lee la salida del hijo por `inputStream` y `waitFor()` devuelve el código de salida; 0 significa que todo fue bien.
+}
+
+::t1-s4-04::[markdown]El padre envía dos líneas a `grep` y cierra su entrada. ¿Qué imprime?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("grep", "python").start()
+    p.outputStream.bufferedWriter().use \{
+        it.write("kotlin es un lenguaje\\njava es otro lenguaje\\n")
+    \}
+    val salida \= p.inputStream.bufferedReader().readText()
+    println("[" + salida + "]")
+    println(p.waitFor())
+\}
+```{
+=`[]` y después `1`
+~`[]` y después `0`
+~`[]` y después `2`
+~Una excepción, porque `grep` no ha encontrado nada
+####`grep` devuelve 0 si encuentra la cadena, 1 si no la encuentra y 2 si hay un error. Aquí ninguna línea contiene "python"\: salida vacía y código 1, que no es un error.
+}
+
+::t1-s4-05::[markdown]Se lanza `grep` sobre un fichero que no existe. ¿Qué imprime el programa?
+```kotlin
+fun main() \{
+    val pb \= ProcessBuilder("grep", "hola", "no_existe.txt")
+    pb.redirectErrorStream(true)
+    val p \= pb.start()
+    p.inputStream.bufferedReader().readText()
+    println(p.waitFor())
+\}
+```{
+=`2`
+~`0`
+~`1`
+~Lanza una excepción en `start()`
+####`grep` devuelve 2 cuando se produce un error, como que no exista el archivo. `start()` no falla porque el programa `grep` sí existe.
+}
+
+::t1-s4-06::[markdown]El padre escribe una línea en la entrada de `grep`, pero no llama a `close()` y a continuación lee una línea de la salida. ¿Qué ocurre?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("grep", "kotlin").start()
+    val w \= p.outputStream.bufferedWriter()
+    w.write("kotlin es un lenguaje\\n")
+    w.flush()
+    println(p.inputStream.bufferedReader().readLine())
+\}
+```{
+=El programa se queda esperando\: `grep` no sabe que no llegarán más datos
+~Imprime `kotlin es un lenguaje` y termina con normalidad
+~Imprime `null`, porque todavía no hay salida
+~Lanza una excepción por no haber cerrado el flujo
+####La llamada a `close()` indica a `grep` que no habrá más datos. Sin ella, `grep` sigue esperando y el padre se queda esperando su respuesta (en la prueba, el programa no terminó).
+}
+
+::t1-s4-07::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("sleep", "2").start()
+    println(p.exitValue())
+\}
+```{
+=Lanza una excepción, porque el proceso aún no ha terminado
+~Imprime `0`, porque todavía no ha fallado
+~Imprime `-1`, que indica que sigue en ejecución
+~Espera 2 segundos y después imprime `0`
+####`exitValue()` no espera\: lanza una excepción si el proceso no ha terminado. Para esperar hay que usar `waitFor()` (en la prueba, `IllegalThreadStateException`).
+}
+
+::t1-s4-08::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.TimeUnit
+fun main() \{
+    val p \= ProcessBuilder("sleep", "5").start()
+    println(p.waitFor(1, TimeUnit.SECONDS))
+    println(p.isAlive)
+    p.destroy()
+\}
+```{
+=`false` y después `true`
+~`true` y después `false`
+~`true` y después `true`
+~`false` y después `false`
+####`waitFor(timeout, unit)` devuelve `true` solo si el proceso terminó en ese tiempo. Pasado 1 segundo el `sleep 5` sigue vivo, así que devuelve `false` e `isAlive` es `true`.
+}
+
+::t1-s4-09::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+import java.io.IOException
+fun main() \{
+    try \{
+        ProcessBuilder("ls -l").start()
+        println("lanzado")
+    \} catch (e\: IOException) \{
+        println("IOException")
+    \}
+\}
+```{
+=Imprime `IOException`\: busca un programa llamado literalmente `ls -l`
+~Imprime `lanzado` y lista el directorio en formato largo
+~Imprime `lanzado`, pero `ls` ignora el argumento `-l`
+~No compila\: `ProcessBuilder` exige al menos dos argumentos
+####El comando y sus argumentos se pasan por separado (`"ls", "-l"`), porque `ProcessBuilder` no usa una terminal para interpretarlos\: ejecuta directamente el programa indicado.
+}
+
+::t1-s4-10::[markdown]¿Qué imprime este programa (en Linux)?
+```kotlin
+fun main() \{
+    val pb \= ProcessBuilder("printenv", "MI_VAR")
+    pb.environment()["MI_VAR"] \= "42"
+    val p \= pb.start()
+    println(p.inputStream.bufferedReader().readText().trim())
+\}
+```{
+=`42`
+~Nada\: `printenv` solo ve las variables del padre
+~`MI_VAR`
+~`null`
+####`environment()` devuelve el mapa de variables de entorno del hijo. Sirve para pasar datos de configuración sin incluirlos entre los argumentos.
+}
+
+::t1-s4-11::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    val p \= ProcessBuilder("sleep", "2").start()
+    println(p.pid() \=\= ProcessHandle.current().pid())
+    println(p.toHandle().parent().get().pid() \=\= ProcessHandle.current().pid())
+    p.destroy()
+\}
+```{
+=`false` y después `true`
+~`true` y después `true`
+~`true` y después `false`
+~`false` y después `false`
+####El hijo tiene su propio PID, distinto del de la JVM actual (`ProcessHandle.current()`), y su proceso padre (`parent()`) es precisamente nuestra JVM.
+}
+
+::t1-s4-12::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.Semaphore
+fun main() \{
+    val s \= Semaphore(3)
+    s.acquire()
+    s.acquire()
+    println(s.availablePermits())
+    s.release()
+    println(s.availablePermits())
+\}
+```{
+=`1` y después `2`
+~`2` y después `1`
+~`3` y después `3`
+~`1` y después `1`
+####Cada `acquire()` decrementa el contador y cada `release()` lo incrementa\: 3 - 2 \= 1 y, tras liberar uno, 2.
+}
+
+::t1-s4-13::[markdown]Dos hilos incrementan 10 000 veces cada uno un contador compartido protegido con un `ReentrantLock`. ¿Qué imprime siempre?
+```kotlin
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+fun main() \{
+    val lock \= ReentrantLock()
+    var contador \= 0
+    val hilos \= (1..2).map \{
+        thread \{ repeat(10000) \{ lock.withLock \{ contador++ \} \} \}
+    \}
+    hilos.forEach \{ it.join() \}
+    println(contador)
+\}
+```{
+=`20000`
+~Un valor menor o igual que 20000, variable en cada ejecución
+~`10000`, porque el segundo hilo espera y no llega a incrementar
+~Se bloquea para siempre, porque dos hilos piden el mismo mutex
+####El mutex deja pasar a un solo hilo a la vez, por lo que no se pierde ningún incremento. Sin él habría una condición de carrera y el resultado sería menor y variable.
+}
+
+::t1-s4-14::[markdown]Un proceso escribe con este código en un fichero mapeado en memoria. ¿Qué imprime la primera línea de `println`?
+```kotlin
+fun main() \{
+    val fichero \= java.io.File.createTempFile("mem", ".dat").toPath()
+    FileChannel.open(fichero, CREATE, READ, WRITE).use \{ canal ->
+        val memoria \= canal.map(FileChannel.MapMode.READ_WRITE, 0, 1024)
+        val mensaje \= "Hola".toByteArray()
+        memoria.putInt(0, mensaje.size)
+        memoria.put(4, mensaje)
+        println(memoria.getInt(0))
+    \}
+\}
+```
+(Se omiten los `import` de `java.nio`.){
+=`4`, la longitud del mensaje guardada en la posición 0
+~`1024`, el tamaño de la región mapeada
+~`Hola`, el contenido del mensaje
+~`0`, porque el contenido empieza en la posición 4
+####Los procesos deben acordar cómo organizan los bytes\: la posición 0 guarda la longitud y desde la 4 va el contenido. Sin la longitud, el lector no sabría dónde termina el mensaje.
+}
+
+::t1-s4-15::[markdown]Hay que sustituir un proceso que lee un fichero por otro que se ejecuta en otra máquina de la red y que ya está atendiendo a otros clientes. ¿Qué mecanismo de comunicación entre procesos encaja?{
+=Sockets
+~Pipes
+~Memoria compartida
+~Ficheros mapeados en memoria
+####Los pipes y la memoria compartida funcionan en una misma máquina. Los sockets permiten comunicación bidireccional entre procesos sin relación, aunque estén en máquinas diferentes.
+}
+
+::t1-s4-16::[markdown]Un proceso debe avisar a otro de que ha terminado de preparar unos datos para que continúe. ¿Qué técnica de sincronización encaja mejor?{
+=Un semáforo\: uno hace `release()` y el otro espera en `acquire()`
+~Un mutex\: lo bloquea uno y lo desbloquea el otro
+~Un monitor sin variables de condición
+~Un pipe sin cerrar
+####Un mutex tiene propietario\: solo quien lo bloquea puede desbloquearlo. En un semáforo los permisos son anónimos, por lo que sirve para que uno avise a otro.
+}
+
+::t1-s4-17::[markdown]En un monitor, ¿por qué la condición se comprueba dentro de un `while` y no de un `if`?{
+=Porque al despertar otro hilo podría haber ocupado el recurso, y hay que volver a comprobarlo
+~Porque `await()` devuelve inmediatamente y hay que repetirlo
+~Porque `signal()` despierta siempre a todos los hilos a la vez
+~Porque un `if` no se puede usar dentro de `withLock`
+####Cuando el hilo despierta de `condition.await()`, otro pudo adelantarse; por eso vuelve a comprobar antes de continuar.
+}
+
+::t1-s4-18::[markdown]Se quiere hacer una herramienta que muestre los procesos del sistema que más tiempo llevan en marcha, aunque no los haya lanzado nuestro programa. ¿Qué clase es la adecuada?{
+=`ProcessHandle`
+~`Process`
+~`ProcessBuilder`
+~`Runtime`
+####`Process` solo existe para los hijos que lanzamos nosotros. `ProcessHandle` funciona con cualquier proceso del sistema, aunque no da acceso a sus flujos.
+}
+
+::t1-s4-19::[markdown]Marque las formas correctas de evitar que un hijo se bloquee por escribir mucha salida que nadie lee\:{
+~%25%Leer `inputStream` y `errorStream` del hijo
+~%25%Redirigir la salida a un fichero con `redirectOutput(File)`
+~%25%Descartarla con `Redirect.DISCARD`
+~%25%Heredar la consola del padre con `inheritIO()`
+~%-100%Llamar a `waitFor()` antes de leer la salida
+####El búfer del sistema operativo se llena y el hijo se bloquea. Si el padre llama a `waitFor()` sin leer, cada uno espera al otro.
+}
+
+::t1-s4-20::[markdown]Marque los métodos que pertenecen a la clase `Process`\:{
+~%25%`waitFor(timeout, unit)`
+~%25%`destroyForcibly()`
+~%25%`onExit()`
+~%25%`exitValue()`
+~%-100%`redirectErrorStream(Boolean)`
+~%-100%`descendants()`
+####`redirectErrorStream` es de `ProcessBuilder` y `descendants()` es de `ProcessHandle`.
+}
+
+::t1-s4-21::[markdown]Marque las afirmaciones correctas sobre los semáforos\:{
+~%33.33333%Un semáforo inicializado a N permite N accesos simultáneos
+~%33.33333%Si el contador es 0, `acquire()` se bloquea hasta que otro libere un permiso
+~%33.33333%Un semáforo binario solo deja pasar a uno a la vez
+~%-100%Solo puede devolver un permiso quien lo ha cogido
+~%-100%Sirve para sincronizar procesos distintos con `java.util.concurrent.Semaphore`
+####Los permisos de un semáforo son anónimos (a diferencia del mutex). Además, `Semaphore` y `ReentrantLock` solo funcionan dentro de una misma JVM.
+}
+
+::t1-s4-22::[markdown]Marque las afirmaciones correctas sobre la memoria compartida\:{
+~%25%Los datos no tienen que copiarse de un proceso a otro
+~%25%Compensa cuando se intercambia un gran volumen de datos
+~%25%Nada avisa a un proceso de que hay datos nuevos
+~%25%En la JVM se usa mediante ficheros mapeados en memoria (`MappedByteBuffer`)
+~%-100%Incluye una coordinación automática entre los procesos que escriben
+####Es el mecanismo más rápido, pero no incluye coordinación\: hace falta sincronizar, por ejemplo con un bloqueo de fichero (`FileChannel.lock()`).
+}
+
+::t1-s4-23::[markdown]Método de `ProcessBuilder` que lanza el proceso configurado y devuelve un objeto `Process` (nombre del método)\:{
+=start
+=start()
+####Con `ProcessBuilder` se rellena el "formulario" y, al llamar a `start()`, se lanza el proceso.
+}
+
+::t1-s4-24::[markdown]Mecanismo de comunicación entre procesos unidireccional, como el que une `ps | grep java` en la terminal (una palabra)\:{
+=pipe
+=pipes
+=tubería
+=tuberia
+####Un pipe es como una tubería con una sola dirección\: lo que entra por un extremo sale por el otro, en el mismo orden.
+}
+
+::t1-s4-25::[markdown]Señal que envía `destroyForcibly()` en Linux (nombre de la señal)\:{
+=SIGKILL
+####`destroy()` envía `SIGTERM` y `destroyForcibly()` envía `SIGKILL`.
+}
+
+::t1-s4-26::[markdown]Código de salida que devuelve `grep` cuando no encuentra la cadena buscada (número)\:{
+=1
+####0 si la encuentra, 1 si no la encuentra y 2 si hay un error.
+}
+
+::t1-s4-27::[markdown]Nombre que recibe un semáforo inicializado a 1 (una palabra)\:{
+=binario
+=semaforo binario
+=semáforo binario
+####Un semáforo binario solo deja pasar a uno a la vez; uno inicializado a N permite N accesos simultáneos.
+}
+
+::t1-s4-28::[markdown]Para sincronizar dos procesos distintos desde la JVM sirven `Semaphore` y `ReentrantLock`, igual que entre hilos.{F
+####Esas clases viven en la memoria de una JVM y otro proceso no las ve. Para procesos distintos se usa el bloqueo de ficheros (`FileChannel.lock()`).
+}
+
+::t1-s4-29::[markdown]Un mismo `ProcessBuilder` se puede reutilizar para lanzar varios procesos iguales.{T
+####`ProcessBuilder` es el "formulario" ya rellenado\: cada llamada a `start()` lanza un proceso nuevo con esa configuración.
+}
+
+::t1-s4-30::[markdown]Es recomendable lanzar procesos con `Runtime.exec(String)`, pasando el comando completo en una sola cadena.{F
+####Está obsoleto desde Java 18\: divide el texto por espacios y falla con rutas o argumentos que los contienen. Hay que usar la versión con array o, mejor, `ProcessBuilder`.
+}

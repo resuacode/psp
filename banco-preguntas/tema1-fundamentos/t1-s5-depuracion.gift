@@ -1,0 +1,274 @@
+::t1-s5-01::[markdown]Un proceso hijo termina con un código de salida distinto de 0 y no sabemos por qué. ¿Qué técnica es la más adecuada para empezar?{
+=Registros detallados (logging) y lectura de su salida de errores
+~Contenedores, para reproducir el mismo entorno
+~Simulación de carga con muchos procesos
+~Pruebas de integración antes de añadir cambios
+####Cada técnica responde a una situación distinta. Para entender un fallo concreto de un hijo, lo primero es lo que ha registrado y escrito en su flujo de errores.
+}
+
+::t1-s5-02::[markdown]Una aplicación multiproceso funciona en el equipo del desarrollador, pero solo falla en otro equipo. ¿Qué técnica ayuda a reproducir el problema?{
+=Ejecutar los procesos en contenedores (como Docker) para reproducir el mismo entorno
+~Añadir un punto de interrupción en el hijo
+~Aumentar el nivel de logging a `fine`
+~Revisar el código entre pares
+####Los contenedores aíslan el entorno, de modo que el mismo programa se ejecuta en las mismas condiciones en cualquier equipo.
+}
+
+::t1-s5-03::[markdown]Un fallo aparece solo a veces, y solo cuando hay muchos procesos en marcha. ¿Qué técnica se ajusta mejor?{
+=Análisis de concurrencia y simulación de carga
+~Depurador del IDE paso a paso con un único proceso
+~Pruebas unitarias de un único proceso
+~Documentar la arquitectura del sistema
+####El orden de los eventos puede cambiar en cada ejecución. Conviene buscar qué hace más probable el error, como aumentar la carga o el número de procesos.
+}
+
+::t1-s5-04::[markdown]¿Por qué en un hijo que se ejecuta de noche y sin consola es mejor un log en fichero que `println`?{
+=Porque nadie mira la pantalla y el log deja un registro con la hora de cada mensaje que se puede consultar después
+~Porque `println` no funciona dentro de procesos hijo
+~Porque el log hace que el hijo se ejecute más rápido
+~Porque `println` solo admite mensajes de error
+####Con las marcas de tiempo se puede reconstruir en qué orden ocurrieron las cosas.
+}
+
+::t1-s5-05::[markdown]Se ejecuta este programa con la configuración por defecto del logger. ¿Cuántos mensajes se escriben en la consola?
+```kotlin
+import java.util.logging.Logger
+fun main() \{
+    val logger \= Logger.getLogger("Demo")
+    logger.info("a")
+    logger.fine("b")
+    logger.warning("c")
+    logger.severe("d")
+\}
+```{
+=Tres\: `a`, `c` y `d`
+~Cuatro\: `a`, `b`, `c` y `d`
+~Dos\: `c` y `d`
+~Uno\: solo `a`
+####Por defecto se registra a partir del nivel INFO, por lo que los mensajes `fine` (detalle) no aparecen. Para verlos habría que bajar el nivel, sin tocar el resto del código.
+}
+
+::t1-s5-06::[markdown]Se establece el nivel del logger en WARNING. ¿Qué mensajes se escriben?
+```kotlin
+import java.util.logging.Level
+import java.util.logging.Logger
+fun main() \{
+    val logger \= Logger.getLogger("Demo")
+    logger.level \= Level.WARNING
+    logger.info("a")
+    logger.fine("b")
+    logger.warning("c")
+    logger.severe("d")
+\}
+```{
+=`c` y `d`
+~`a`, `c` y `d`
+~Solo `d`
+~Los cuatro, pero con otro formato
+####Con el nivel WARNING solo se registran los mensajes de ese nivel o superiores\: `warning` y `severe`. Así se controla la cantidad de información que se registra.
+}
+
+::t1-s5-07::[markdown]Un hijo ha tardado más de lo esperado en responder, pero el programa puede seguir. ¿Con qué método del `Logger` conviene registrarlo?{
+=`warning`
+~`severe`
+~`info`
+~`fine`
+####`severe` es para algo que ha fallado y requiere actuar; `warning`, para algo no normal con lo que el programa puede seguir; `info`, para hitos normales; `fine`, para detalles de investigación.
+}
+
+::t1-s5-08::[markdown]Se quiere probar una función que analiza la salida de un comando sin lanzar el comando de verdad, para que la prueba sea rápida y no dependa del sistema. ¿Qué biblioteca se usa para simular lo que necesita la función?{
+=MockK, que crea objetos simulados (mocks)
+~JUnit, que ejecuta las pruebas y comprueba resultados
+~Testcontainers, que simula el comando dentro de una JVM
+~GDB, que sustituye la salida del comando
+####JUnit es el marco que ejecuta las pruebas y comprueba resultados; MockK sustituye lo que nuestro código necesita por una versión simulada.
+}
+
+::t1-s5-09::[markdown]Se ejecuta este programa, que usa `@Synchronized` en el método que incrementa. ¿Qué imprime?
+```kotlin
+import kotlin.concurrent.thread
+class Counter \{
+    private var count \= 0
+    @Synchronized fun increment() \{ count++ \}
+    fun getCount()\: Int \= count
+\}
+fun main() \{
+    val counter \= Counter()
+    val threads \= List(100) \{ thread \{ repeat(1000) \{ counter.increment() \} \} \}
+    threads.forEach \{ it.join() \}
+    println(counter.getCount())
+\}
+```{
+=`100000`
+~Un valor menor que 100000, distinto en cada ejecución
+~`1000`, el de un solo hilo
+~`100`, uno por cada hilo
+####`@Synchronized` hace que los hilos incrementen por turnos y no se pierda ningún incremento\: 100 hilos x 1000 incrementos.
+}
+
+::t1-s5-10::[markdown]Se ejecuta el mismo programa del contador, pero sin `@Synchronized` en `increment()`. ¿Qué es lo más probable que imprima?
+```kotlin
+import kotlin.concurrent.thread
+class Counter \{
+    private var count \= 0
+    fun increment() \{ count++ \}
+    fun getCount()\: Int \= count
+\}
+fun main() \{
+    val counter \= Counter()
+    val threads \= List(100) \{ thread \{ repeat(1000) \{ counter.increment() \} \} \}
+    threads.forEach \{ it.join() \}
+    println(counter.getCount())
+\}
+```{
+=Un valor menor que 100000 y distinto en cada ejecución
+~Siempre `100000`, porque `count++` es una operación única
+~Siempre `0`, porque los hilos se anulan entre sí
+~Una excepción por acceso concurrente a la variable
+####Es una condición de carrera\: dos hilos leen el mismo valor y ambos escriben el mismo resultado, perdiéndose incrementos. Por eso la prueba con `@Synchronized` es útil\: falla si se quita. (En la prueba se obtuvo un valor distinto de 100000.)
+}
+
+::t1-s5-11::[markdown]La prueba de concurrencia del contador pasa una vez. ¿Qué se puede concluir?{
+=Nada definitivo\: quizá no se produjo la situación que provoca el error, por eso se usan muchos hilos e iteraciones
+~Que el código es correcto, porque la prueba ha pasado
+~Que la prueba es incorrecta, porque en concurrencia nunca pasan
+~Que el código es correcto si se ejecuta en un solo núcleo
+####En concurrencia, que una prueba pase una vez no demuestra que el código sea correcto. Se aumenta la carga para aumentar la probabilidad de que el error aparezca.
+}
+
+::t1-s5-12::[markdown]El padre envía los datos separados por comas y el hijo los espera separados por punto y coma. Cada uno pasa sus pruebas unitarias. ¿Qué tipo de prueba detecta el problema?{
+=Una prueba de integración que ejecute ambos procesos juntos
+~Una prueba unitaria más del padre
+~Una prueba unitaria más del hijo con MockK
+~Una revisión del nivel de logging
+####Cada prueba unitaria comprueba solo un lado. La de integración verifica que el formato que escribe uno es el que espera el otro.
+}
+
+::t1-s5-13::[markdown]Esta prueba de integración se ejecuta dentro de la misma JVM con un pipe de Java. ¿Qué comprueba?
+```kotlin
+val salidaDeA \= PipedOutputStream()
+val entradaDeB \= PipedInputStream(salidaDeA)
+val processA \= ProcessA(salidaDeA)
+val processB \= ProcessB(entradaDeB)
+processA.sendMessage("Hello from A")
+assertEquals("Hello from A", processB.receiveMessage())
+```{
+=Que el mensaje que escribe `ProcessA` es el que recibe `ProcessB` a través del pipe
+~Que `ProcessA` y `ProcessB` se ejecutan en JVM distintas
+~Que el pipe admite mensajes de cualquier tamaño
+~Que `ProcessB` no consume más recursos de los esperados
+####Para simplificar, ambos viven en la misma JVM; en un caso real serían procesos independientes conectados por los flujos de `Process` o un socket, pero la prueba comprobaría lo mismo\: el formato acordado.
+}
+
+::t1-s5-14::[markdown]Al detener un proceso con un punto de interrupción, ¿qué dificultad añade depurar una aplicación multiproceso?{
+=Los demás procesos siguen funcionando y pueden agotar un tiempo de espera o comportarse de forma distinta a la normal
+~Todos los procesos se detienen y no se puede reanudar ninguno
+~El depurador del IDE solo funciona con programas de un solo proceso
+~Los puntos de interrupción borran el contenido de los logs
+####Por eso, a veces es preferible observar el sistema sin detenerlo, con logging en tiempo real o monitorización.
+}
+
+::t1-s5-15::[markdown]Un proceso Java parece colgado y queremos ver en qué punto está cada hilo de esa JVM. ¿Qué herramienta del JDK sirve?{
+=`jstack` (o `jcmd`), que vuelcan el estado de los hilos
+~`jps`, que vuelca el estado de los hilos
+~`strace`, que muestra el código fuente del proceso
+~`Valgrind`, que depura programas Kotlin
+####`jps` solo lista los procesos Java en ejecución; `jstack` y `jcmd` vuelcan el estado de los hilos.
+}
+
+::t1-s5-16::[markdown]Un hijo nativo no encuentra un fichero que necesita y no tenemos su código fuente. ¿Qué herramienta permite ver qué fichero intenta abrir?{
+=`strace`
+~`ltrace`
+~`Wireshark`
+~`Grafana`
+####`strace` rastrea llamadas al sistema y señales. `ltrace` es similar pero rastrea llamadas a funciones de bibliotecas.
+}
+
+::t1-s5-17::[markdown]Un programa nativo lanzado como hijo consume cada vez más memoria. ¿Qué herramienta del temario detecta fugas y errores de memoria?{
+=`Valgrind`
+~`GDB`, que mide el tráfico de red
+~`htop`, que detecta fugas de memoria
+~`Prometheus`, que rastrea llamadas al sistema
+####Valgrind detecta fugas y errores de memoria. `htop` sirve para comprobar cuánto consume cada proceso en tiempo real, no para encontrar la causa.
+}
+
+::t1-s5-18::[markdown]Quien debe arreglar un programa que lanza tres procesos que se comunican entre sí, ¿qué necesita sobre todo en la documentación?{
+=Lo que no se ve en el código\: quién lanza a quién, el formato de los datos y qué ocurre si un hijo falla
+~Una copia del código fuente de cada proceso dentro del documento
+~Solo los comentarios línea a línea de cada función
+~Únicamente el historial de cambios
+####Leyendo el código de un solo proceso es difícil entender cómo funciona el sistema completo; por eso lo más importante es documentar las relaciones entre procesos y sus acuerdos.
+}
+
+::t1-s5-19::[markdown]Marque las técnicas básicas de depuración de aplicaciones multiproceso que cita el temario\:{
+~%25%Registros detallados (logging)
+~%25%Pruebas unitarias y de integración
+~%25%Análisis de concurrencia
+~%25%Uso de contenedores
+~%-100%Ejecutar siempre la aplicación con un solo proceso para evitar errores
+####Ninguna técnica es suficiente por sí sola\: cada una responde a una situación distinta.
+}
+
+::t1-s5-20::[markdown]Marque los aspectos que debería recoger la documentación de una aplicación multiproceso\:{
+~%25%Cómo interactúan los procesos entre sí
+~%25%Entradas, salidas y dependencias de cada proceso
+~%25%Cómo se manejan los errores en cada proceso
+~%25%Variables de entorno y parámetros de inicio
+~%-100%El texto completo de las respuestas a las pruebas de integración
+####También se incluyen diagramas de flujo, guías de uso, ejemplos, historial de cambios, referencias externas y comentarios en el código.
+}
+
+::t1-s5-21::[markdown]Marque las ventajas de usar un mock para sustituir un proceso externo en una prueba unitaria\:{
+~%33.33333%La prueba es más rápida
+~%33.33333%No depende del sistema
+~%33.33333%Si la prueba falla, el problema está en nuestra clase
+~%-100%Comprueba que el formato real del proceso externo es el esperado
+####Esto último es trabajo de las pruebas de integración, que ejecutan los procesos de verdad.
+}
+
+::t1-s5-22::[markdown]Marque las herramientas que sirven para investigar un problema concreto de un proceso\:{
+~%25%El depurador del IDE con *Attach to Process*
+~%25%`strace`
+~%25%`jstack`
+~%25%`Valgrind`
+~%-100%`Prometheus` y `Grafana`, pensadas para vigilar sistemas en producción de forma continua
+####Prometheus y Grafana se usan para monitorizar y visualizar métricas continuamente, no tanto para investigar un error concreto.
+}
+
+::t1-s5-23::[markdown]Método de `Logger` para registrar mensajes de depuración detallada (nombre del método)\:{
+=fine
+=fine()
+####Son detalles que solo interesan al investigar un problema, como los datos enviados a un hijo.
+}
+
+::t1-s5-24::[markdown]Clase de `java.util.logging` que escribe los registros en un fichero (nombre de la clase)\:{
+=FileHandler
+####`SimpleFormatter` se usa para darles formato legible.
+}
+
+::t1-s5-25::[markdown]Herramienta de Linux que rastrea las llamadas al sistema y las señales de un proceso (nombre)\:{
+=strace
+####Permite ver qué le pide un proceso al sistema operativo, por ejemplo, qué fichero intenta abrir y no encuentra.
+}
+
+::t1-s5-26::[markdown]Biblioteca de Kotlin del temario que sirve para crear objetos simulados (mocks) en las pruebas (nombre)\:{
+=MockK
+####JUnit ejecuta las pruebas; MockK simula lo que necesita el código a probar.
+}
+
+::t1-s5-27::[markdown]Herramienta del JDK que lista los procesos Java en ejecución (nombre)\:{
+=jps
+####`jcmd` y `jstack` vuelcan el estado de los hilos de una JVM.
+}
+
+::t1-s5-28::[markdown]Las pruebas de integración se ejecutan más a menudo que las unitarias porque son más rápidas.{F
+####Es al revés\: las unitarias son rápidas y se ejecutan constantemente; las de integración son más lentas, pero se acercan más a lo que pasará en la realidad.
+}
+
+::t1-s5-29::[markdown]El depurador del IDE puede conectarse a un proceso que ya está en marcha mediante *Attach to Process*.{T
+####También permite depurar procesos remotos.
+}
+
+::t1-s5-30::[markdown]Con los registros de un logger, el orden de los mensajes de varias tareas es siempre el mismo en cada ejecución.{F
+####El orden de los eventos puede cambiar en cada ejecución. Por eso es útil registrar la hora de cada mensaje.
+}

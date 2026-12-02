@@ -1,0 +1,244 @@
+::t3-s4-01::[markdown]Un cliente no consigue conectar con tu servidor. ¿Qué herramienta usas para comprobar si el servidor está escuchando en el puerto esperado?{
+=netstat o ss
+~ping
+~Wireshark
+~tc
+####netstat/ss muestran los puertos en escucha y qué proceso los tiene abiertos. ping solo comprueba que se llega a la máquina.
+}
+
+::t3-s4-02::[markdown]¿Qué herramienta es la estándar para ver exactamente qué bytes se envían por la red?{
+=Wireshark
+~ping
+~netstat
+~nc
+####Wireshark captura el tráfico de la interfaz y permite confirmar lo que ocurre realmente, en lugar de lo que creemos que hace el código.
+}
+
+::t3-s4-03::[markdown]El cliente recibe un error "Connection refused". ¿Qué sugiere?{
+=Se ha llegado a la máquina, pero nadie escucha en ese puerto
+~Un cortafuegos está descartando los paquetes por el camino
+~El servidor tarda demasiado en responder a una petición ya aceptada
+~La dirección IP del servidor no existe en la red
+####Una conexión rechazada indica que el servidor no está en marcha o usa otro puerto.
+}
+
+::t3-s4-04::[markdown]El cliente no recibe ningún error inmediato, sino que se agota el tiempo de espera (timeout) al conectar. ¿Qué es lo más probable?{
+=Algo bloquea los paquetes por el camino, como un cortafuegos
+~Nadie escucha en ese puerto de la máquina
+~El cliente ha cerrado el socket antes de tiempo
+~El servidor usa UDP en lugar de TCP
+####Si nadie escuchara en el puerto, la respuesta sería inmediata (conexión rechazada). El silencio sugiere que los paquetes no llegan.
+}
+
+::t3-s4-05::[markdown]El servidor está apagado, pero `ping` a su máquina responde con normalidad. ¿Por qué?{
+=ping usa ICMP y no utiliza ningún puerto, solo indica que se llega a la máquina
+~Porque ping comprueba también el puerto del servidor
+~Porque ping usa el mismo puerto que la aplicación
+~Porque ping arranca el servidor automáticamente
+####ping no demuestra que nuestra aplicación funcione, solo que la máquina es accesible.
+}
+
+::t3-s4-06::[markdown]Observa esta salida de ss. ¿Qué indica?
+```bash
+State      Recv-Q Send-Q Local Address\:Port               Peer Address\:Port
+LISTEN     0      50           *\:6000                     *\:*
+```{
+=Hay un proceso esperando conexiones en el puerto 6000
+~Hay un cliente conectado al puerto 6000
+~El puerto 6000 está cerrado por un cortafuegos
+~El servidor del puerto 6000 se ha caído
+####El estado LISTEN indica que hay un proceso a la escucha. Si el puerto no apareciera en la lista, el problema no estaría en el cliente.
+}
+
+::t3-s4-07::[markdown]El puerto 6000 no aparece en la salida de `ss -lnt`. ¿Dónde está el problema?{
+=En que el servidor no está escuchando en ese puerto
+~En el código del cliente
+~En la latencia de la red
+~En que ss no muestra los puertos TCP
+####Si no hay nadie en LISTEN, ningún cliente podrá conectar, por correcto que sea su código.
+}
+
+::t3-s4-08::[markdown]Quieres probar tu cliente sin tener todavía el servidor escrito. ¿Qué comando sirve?{
+=nc -l 6000
+~nc localhost 6000
+~ss -lntp
+~ping localhost
+####nc -l escucha en el puerto y muestra lo que recibe, de modo que hace de servidor simple. nc localhost 6000 se usaría, al revés, como cliente.
+}
+
+::t3-s4-09::[markdown]Tu servidor responde correctamente a `nc localhost 6000`, pero tu cliente no obtiene respuesta. ¿Dónde está el fallo probablemente?{
+=En el cliente
+~En el servidor
+~En el cortafuegos
+~En el protocolo TCP
+####nc sirve para aislar el problema\: si el servidor responde bien a nc, el error está en el cliente.
+}
+
+::t3-s4-10::[markdown]El servidor está esperando datos y queremos saber si el cliente ha llegado a enviar el salto de línea o si los datos ni siquiera salen de la máquina. ¿Qué filtro de Wireshark usarías para ver solo ese tráfico si el puerto es el 6000?{
+=tcp.port \=\= 6000
+~ss -lntp | grep 6000
+~nc -l 6000
+~soTimeout \=\= 6000
+####Wireshark permite filtrar por protocolo y puerto. Es el último recurso cuando la conexión funciona pero la comunicación no.
+}
+
+::t3-s4-11::[markdown]El servidor no envía nada y el cliente lee con un timeout. ¿Qué imprime?
+```kotlin
+socket.soTimeout \= 300
+try \{
+    BufferedReader(InputStreamReader(socket.getInputStream())).readLine()
+\} catch (e\: SocketTimeoutException) \{
+    println("[TIMEOUT] El cliente tardó demasiado")
+\} catch (e\: IOException) \{
+    println("[IO-ERROR] $\{e.message\}")
+\}
+```{
+=[TIMEOUT] El cliente tardó demasiado
+~[IO-ERROR] Read timed out
+~No imprime nada\: readLine devuelve null
+~No imprime nada\: se queda bloqueado para siempre
+####Con soTimeout, la lectura lanza SocketTimeoutException si no llegan datos. Se captura antes que IOException, que es más general.
+}
+
+::t3-s4-12::[markdown]Ahora los catch están en el orden contrario y el servidor sigue sin enviar nada. ¿Qué imprime?
+```kotlin
+socket.soTimeout \= 300
+try \{
+    BufferedReader(InputStreamReader(socket.getInputStream())).readLine()
+\} catch (e\: IOException) \{
+    println("[IO-ERROR] $\{e.message\}")
+\} catch (e\: SocketTimeoutException) \{
+    println("[TIMEOUT]")
+\}
+```{
+=[IO-ERROR] Read timed out
+~[TIMEOUT]
+~Los dos mensajes
+~No compila
+####SocketTimeoutException es una subclase de IOException, así que el primer catch la captura. Hay que poner siempre la excepción más específica antes.
+}
+
+::t3-s4-13::[markdown]Nadie escucha en el puerto al que se conecta este cliente. ¿Qué imprime?
+```kotlin
+try \{
+    Socket("localhost", puertoCerrado)
+\} catch (e\: SocketTimeoutException) \{
+    println("[TIMEOUT]")
+\} catch (e\: IOException) \{
+    println("[IO-ERROR] $\{e.message\}")
+\}
+```{
+=[IO-ERROR] Connection refused
+~[TIMEOUT]
+~[IO-ERROR] Read timed out
+~No imprime nada
+####Conectar a un puerto cerrado en localhost se rechaza al instante (ConnectException, un tipo de IOException), no es un timeout.
+}
+
+::t3-s4-14::[markdown]Un chat usa `socket.soTimeout \= 2000`. ¿Qué problema tiene?{
+=Un cliente que pase más de 2 s sin escribir recibiría un timeout y se desconectaría sin motivo
+~La lectura nunca se bloquea, así que no recibe mensajes
+~El servidor no puede aceptar más de un cliente
+~El timeout se aplica solo al accept()
+####En un chat un cliente puede pasar mucho tiempo sin escribir; el valor del timeout depende de la situación.
+}
+
+::t3-s4-15::[markdown]Una aplicación funciona perfectamente en localhost, pero va a trompicones en una red wifi. ¿Por qué se dice que probar en localhost es engañoso?{
+=Porque en local la latencia es casi cero y no se pierden paquetes
+~Porque localhost usa siempre UDP
+~Porque los puertos de localhost no se pueden reutilizar
+~Porque en localhost el servidor no puede escuchar
+####Un cliente UDP puede parecer perfecto en nuestro equipo y fallar donde se pierden paquetes. Conviene probar en máquinas distintas y simular malas condiciones con tc.
+}
+
+::t3-s4-16::[markdown]Pones un punto de interrupción en el servidor para depurar y el cliente falla. ¿Qué ha podido pasar?{
+=Al parar el servidor, el cliente siguió esperando y se le agotó su tiempo de espera
+~El punto de interrupción cerró el puerto del servidor
+~El depurador convierte las conexiones TCP en UDP
+~El cliente recibió una respuesta duplicada
+####Por eso en sistemas distribuidos el log es la fuente de información principal\: no altera los tiempos.
+}
+
+::t3-s4-17::[markdown]Tras muchas horas funcionando, un servidor deja de aceptar clientes y `ss` muestra cada vez más conexiones abiertas. ¿Cuál es la causa más probable?{
+=No se cierran los sockets de los clientes y se agotan los descriptores de fichero
+~Los clientes usan un soTimeout demasiado largo
+~El servidor ha cambiado de puerto
+~El cortafuegos bloquea el tráfico ICMP
+####Es un error difícil de detectar porque no aparece en pruebas cortas. Se evita cerrando siempre los sockets en un finally o con use.
+}
+
+::t3-s4-18::[markdown]¿Qué imprime este programa?
+```kotlin
+val server \= ServerSocket(0)
+server.use \{ println("dentro\: $\{it.isClosed\}") \}
+println("fuera\: $\{server.isClosed\}")
+```{
+=dentro\: false y fuera\: true
+~dentro\: true y fuera\: true
+~dentro\: false y fuera\: false
+~dentro\: true y fuera\: false
+####use es el equivalente en Kotlin al try-with-resources\: cierra el recurso automáticamente al terminar el bloque.
+}
+
+::t3-s4-19::[markdown]Marca lo que debe registrar el log de un servidor de red\:{
+~%33.33333%Cuándo se inicia el servidor
+~%33.33333%La IP y el puerto de cada cliente que se conecta
+~%33.33333%Los errores y excepciones con su traza completa
+~%-100%Solo los errores que detienen el servidor
+####Además conviene usar niveles de log (INFO, DEBUG, ERROR) para filtrar. El log debe permitir reconstruir qué ocurrió con cada cliente.
+}
+
+::t3-s4-20::[markdown]Marca las formas de comprobar que un puerto está escuchando\:{
+~%25%netstat -an | grep 6000
+~%25%ss -lntu
+~%25%Get-NetTCPConnection -LocalPort 6000 (PowerShell)
+~%25%Test-NetConnection localhost -Port 6000 (PowerShell)
+~%-100%ping localhost
+####ping usa ICMP y no usa ningún puerto, por lo que no dice nada sobre si un puerto está escuchando.
+}
+
+::t3-s4-21::[markdown]Marca las razones por las que probar solo en localhost es engañoso\:{
+~%33.33333%La latencia es casi cero
+~%33.33333%No hay pérdida de paquetes
+~%33.33333%El ancho de banda es prácticamente ilimitado
+~%-100%Los sockets de localhost no admiten timeouts
+####Para probar la robustez conviene usar máquinas diferentes y herramientas como tc para simular malas condiciones.
+}
+
+::t3-s4-22::[markdown]Marca las consecuencias de que un servidor no cierre los sockets de sus clientes\:{
+~%33.33333%Cada conexión sigue consumiendo recursos
+~%33.33333%Puede quedarse sin descriptores de fichero y no aceptar a nadie más
+~%33.33333%El otro extremo no se entera de que la comunicación ha terminado y puede quedarse esperando
+~%-100%El puerto del servidor cambia automáticamente
+####Se evita cerrando siempre en un finally o con use.
+}
+
+::t3-s4-23::[markdown]Herramienta moderna de Linux que reemplaza a netstat (solo el nombre)\:{
+=ss
+####ss (Socket Statistics) es más rápida; por ejemplo, ss -lntp muestra además el proceso de cada puerto.
+}
+
+::t3-s4-24::[markdown]Excepción que se lanza cuando se agota el soTimeout de una lectura (solo el nombre de la clase)\:{
+=SocketTimeoutException
+=java.net.SocketTimeoutException
+####Permite al programa recuperar el control en lugar de quedarse bloqueado.
+}
+
+::t3-s4-25::[markdown]Función de Kotlin, equivalente al try-with-resources de Java, que cierra un socket automáticamente al terminar el bloque (solo el nombre)\:{
+=use
+=.use
+####Alternativa a cerrar en un bloque finally.
+}
+
+::t3-s4-26::[markdown]Comando de Linux (traffic control) que permite añadir retardo o pérdida de paquetes a una interfaz para simular malas condiciones de red\:{
+=tc
+####Sirve para probar la robustez de la aplicación en condiciones distintas de localhost.
+}
+
+::t3-s4-27::[markdown]Si `ping` al servidor falla, se puede concluir que el servidor está caído.{F
+####Muchos servidores bloquean el tráfico ICMP por seguridad, así que un ping fallido no siempre significa que el servidor esté caído.
+}
+
+::t3-s4-28::[markdown]Wireshark es la primera herramienta que conviene usar cuando una aplicación de red falla.{F
+####Se busca la causa de lo general a lo concreto\: ping, netstat/ss, nc/telnet y, como último recurso, Wireshark.
+}

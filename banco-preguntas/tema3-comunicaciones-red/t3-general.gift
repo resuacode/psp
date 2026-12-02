@@ -1,0 +1,294 @@
+::t3-g-01::[markdown]Un banco quiere que sus clientes consulten el saldo desde el móvil, y el saldo debe estar en un único lugar controlado. ¿Qué arquitectura encaja y cuál es su inconveniente?{
+=Cliente-servidor; si el servidor se cae, ningún cliente puede trabajar
+~P2P; si un nodo se cae, se pierde parte del saldo
+~Cliente-servidor; cada cliente necesita su propio puerto fijo
+~P2P; todos los nodos deben conocer la IP de todos los demás
+####El modelo cliente-servidor encaja cuando los datos deben estar en un lugar controlado. Su punto débil es que el servidor es imprescindible, por eso debe poder atender a muchos clientes a la vez.
+}
+
+::t3-g-02::[markdown]Un termostato envía la temperatura cada minuto a un servidor central. Si una lectura se pierde, llegará la siguiente. ¿Qué protocolo conviene?{
+=UDP, porque un dato perdido se sustituye enseguida por el siguiente
+~TCP, porque es el único que permite enviar números
+~UDP, porque garantiza que cada lectura llegue en orden
+~TCP, porque no necesita establecer conexión
+####La pregunta clave es si merece la pena esperar a recuperar un dato perdido. Aquí no, y UDP evita el coste de conexión y retransmisión.
+}
+
+::t3-g-03::[markdown]Un juego en línea envía 30 veces por segundo la posición de cada jugador. ¿Por qué UDP es mejor que TCP?{
+=Una posición antigua ya no sirve y TCP retrasaría los datos nuevos mientras recupera la perdida
+~Porque UDP cifra la posición de los jugadores
+~Porque TCP no admite mensajes tan frecuentes
+~Porque UDP garantiza el orden de las posiciones
+####En TCP un paquete perdido bloquea la entrega de todo lo posterior hasta retransmitirlo.
+}
+
+::t3-g-04::[markdown]¿Cuál de estas aplicaciones debe usar TCP?{
+=Una pasarela de pagos
+~Una videollamada
+~El envío de la posición de un jugador
+~Lecturas periódicas de un sensor
+####Un pago con un dato perdido o incorrecto es inaceptable\: merece la pena esperar a que se retransmita lo que falte.
+}
+
+::t3-g-05::[markdown]El cliente TCP ejecuta las dos primeras líneas y cierra; el servidor ejecuta la tercera, una sola vez. ¿Qué imprime el servidor?
+```kotlin
+o.println("uno")
+o.println("dos")
+println(input.readLine())
+```{
+=uno
+~unodos
+~uno y dos, en dos líneas
+~null
+####readLine() devuelve la primera línea completa; el salto de línea marca dónde acaba cada mensaje. La segunda queda pendiente de leer.
+}
+
+::t3-g-06::[markdown]¿Qué imprime este programa, con servidor y cliente TCP en hilos del mismo programa?
+```kotlin
+val server \= ServerSocket(0)
+val t \= thread \{
+    server.accept().use \{ c ->
+        val i \= BufferedReader(InputStreamReader(c.getInputStream()))
+        val o \= PrintWriter(c.getOutputStream(), true)
+        o.println(i.readLine().uppercase())
+    \}
+\}
+Socket("localhost", server.localPort).use \{ c ->
+    val o \= PrintWriter(c.getOutputStream(), true)
+    o.println("hola")
+    println(BufferedReader(InputStreamReader(c.getInputStream())).readLine())
+\}
+t.join()
+```{
+=HOLA
+~hola
+~null
+~Se queda bloqueado esperando
+####El cliente envía una línea y espera; el servidor lee, responde con println (autoFlush activado) y el cliente lee la respuesta. Ambos se alternan, así que no hay bloqueo.
+}
+
+::t3-g-07::[markdown]Ningún proceso escucha en `puerto`. ¿Qué imprime este programa?
+```kotlin
+try \{
+    Socket("localhost", puerto)
+    println("conectado")
+\} catch (e\: Exception) \{
+    println("Error\: $\{e.message\}")
+\}
+val udp \= DatagramSocket()
+val d \= "x".toByteArray()
+udp.send(DatagramPacket(d, d.size, InetAddress.getByName("localhost"), puerto))
+println("enviado")
+```{
+=Error\: Connection refused y después enviado
+~conectado y después enviado
+~Error\: Connection refused y después se lanza una excepción
+~Solo Error\: Connection refused, porque el programa termina
+####TCP necesita que alguien escuche; UDP no tiene conexión, y send() solo indica que el paquete ha salido.
+}
+
+::t3-g-08::[markdown]Un cliente UDP envía un mensaje a un puerto donde no hay nadie y espera respuesta. ¿Qué imprime?
+```kotlin
+udp.soTimeout \= 300
+try \{
+    udp.receive(DatagramPacket(ByteArray(10), 10))
+    println("respuesta")
+\} catch (e\: SocketTimeoutException) \{
+    println("sin respuesta")
+\}
+```{
+=sin respuesta
+~respuesta
+~No imprime nada y se queda bloqueado
+~Se lanza ConnectException
+####Sin soTimeout se quedaría esperando para siempre. Con él, el cliente puede reintentar o avisar al usuario.
+}
+
+::t3-g-09::[markdown]Un servidor de chat debe mantener conectados durante horas a decenas de clientes. ¿Por qué no sirve un servidor iterativo?{
+=Mientras atiende a un cliente conectado, nadie más puede entrar
+~Porque accept() no se puede llamar dos veces
+~Porque cada cliente necesita un puerto distinto en el servidor
+~Porque un servidor iterativo no puede usar TCP
+####Es como un restaurante con un solo camarero que se queda junto a la primera mesa. Se soluciona con un hilo (o corrutina) por cliente.
+}
+
+::t3-g-10::[markdown]Con Java 21, un servidor de chat debe mantener miles de clientes conectados que casi siempre esperan en readLine(). ¿Qué opción de concurrencia encaja mejor con el mismo código?{
+=Un hilo virtual por cliente
+~Un hilo de plataforma por cliente
+~Una corrutina con Dispatchers.IO por cliente
+~Atender a todos desde el hilo principal
+####Mientras espera, un hilo virtual no ocupa un hilo del sistema. Con Dispatchers.IO y sockets clásicos cada corrutina ocupa un hilo del pool (unos 64) mientras espera.
+}
+
+::t3-g-11::[markdown]Un servidor arranca y lanza BindException (Address already in use). ¿Qué comprobación es la más útil?{
+=ss -lntp (o netstat) para ver qué proceso tiene ocupado el puerto
+~ping a la máquina para ver si responde
+~Wireshark para ver los datos del cliente
+~nc -l en el mismo puerto para probar el servidor
+####Suele ocurrir por dejar abierta una ejecución anterior del servidor. ss -lntp muestra el nombre y el PID del proceso que usa el puerto.
+}
+
+::t3-g-12::[markdown]Tu servidor funciona con clientes en localhost, pero desde otra máquina de la red los clientes sufren un timeout. ¿Qué pista da esto?{
+=Algo bloquea los paquetes por el camino, como un cortafuegos
+~El código del servidor usa UDP en lugar de TCP
+~Nadie escucha en el puerto
+~El cliente no cierra el socket
+####Una conexión rechazada indicaría que nadie escucha; un timeout, que los paquetes no llegan. Se comprueba paso a paso con ping, ss y nc.
+}
+
+::t3-g-13::[markdown]Un cliente de chat se desconecta solo cada vez que pasan unos segundos sin escribir, con SocketTimeoutException. ¿Cuál es la causa?{
+=El soTimeout del socket es demasiado corto para este tipo de aplicación
+~El servidor usa hilos virtuales
+~El PrintWriter no tiene autoFlush
+~El cliente usa UDP en lugar de TCP
+####En un chat un cliente puede pasar mucho tiempo sin escribir, por lo que un timeout corto lo desconectaría sin motivo.
+}
+
+::t3-g-14::[markdown]Un servidor multihilo va bien en pruebas cortas, pero tras muchas horas deja de aceptar clientes. ¿Qué buscarías?{
+=Sockets de clientes sin cerrar, por ejemplo falta de finally o use
+~Un soTimeout demasiado largo en accept()
+~Falta de sincronización en la lista de clientes
+~Un cortafuegos que bloquea ICMP
+####Cada conexión sin cerrar consume un descriptor de fichero. Si ss muestra cada vez más conexiones abiertas, es muy probable este problema.
+}
+
+::t3-g-15::[markdown]Varios hilos de un servidor de chat comparten la lista de clientes conectados para reenviar mensajes a todos. ¿Qué hay que hacer?{
+=Proteger el acceso a la lista con sincronización o una colección segura para hilos
+~Nada\: cada hilo tiene su propio socket
+~Usar UDP para evitar la concurrencia
+~Cerrar el socket tras cada mensaje
+####Solo hay problema de concurrencia cuando los hilos comparten datos; aquí se aplica lo visto en el Tema 2.
+}
+
+::t3-g-16::[markdown]Dos clientes de la misma máquina se conectan al puerto 6000 del servidor. ¿Qué distingue las dos conexiones?{
+=El puerto de origen de cada cliente
+~El puerto del servidor, que es distinto para cada uno
+~Nada\: el servidor las trata como una sola conexión
+~El protocolo, que es TCP para uno y UDP para otro
+####Cada conexión TCP se identifica por la pareja completa de IP y puerto de servidor y de cliente.
+}
+
+::t3-g-17::[markdown]Para compartir ficheros grandes, de modo que cuantos más participantes haya más copias existan y no se dependa de un servidor, ¿qué modelo se usa?{
+=P2P
+~Cliente-servidor con un servidor iterativo
+~Cliente-servidor con un servidor multihilo
+~Sockets de datagrama con un servidor central
+####En P2P todos los nodos actúan a la vez como clientes y servidores.
+}
+
+::t3-g-18::[markdown]En un servidor UDP, ¿cómo sabe a quién responder cuando recibe un paquete?{
+=El paquete recibido contiene la dirección y el puerto del remitente
+~Con el Socket que devuelve accept()
+~El servidor recuerda la conexión abierta con ese cliente
+~Responde al puerto 6000 de todos los equipos
+####Al recibir, DatagramPacket se rellena con los datos y con la dirección del remitente (address y port).
+}
+
+::t3-g-19::[markdown]Tras el bloque, ¿qué imprime este código? (el servidor aceptó la conexión)
+```kotlin
+val k \= Socket("localhost", puerto)
+k.use \{ \}
+println("$\{k.isConnected\} $\{k.isClosed\}")
+```{
+=true true
+~false true
+~true false
+~false false
+####isConnected indica que el socket llegó a conectarse, aunque ya esté cerrado; isClosed indica que use lo ha cerrado. Por eso isConnected no sirve para saber si la conexión sigue viva.
+}
+
+::t3-g-20::[markdown]El diseño del aparcamiento ParkNet usa UDP para consultar plazas libres y TCP para entrar y salir. ¿Por qué esa división?{
+=Una consulta rápida puede repetirse si se pierde, pero una operación que modifica datos debe ser fiable
+~UDP es más seguro para los datos de la matrícula
+~TCP no permite consultas de solo lectura
+~UDP permite varios clientes y TCP solo uno
+####Se elige el protocolo según si merece la pena esperar a recuperar un dato perdido.
+}
+
+::t3-g-21::[markdown]En el cliente de una subasta, uno de los hilos lee del teclado y otro escucha al servidor. ¿Por qué hacen falta dos?{
+=Porque ambas lecturas bloquean y, con un solo hilo, no se verían los avisos del servidor mientras se espera al teclado
+~Porque un Socket no puede leer y escribir a la vez
+~Porque el servidor multihilo lo exige
+~Porque UDP necesita un hilo por cada paquete
+####El servidor envía avisos sin que el cliente los pida; hace falta un hilo dedicado a escuchar.
+}
+
+::t3-g-22::[markdown]Quieres comprobar si tu servidor UDP está abierto en el puerto 6100 desde bash. ¿Qué comando usas?{
+=ss -lnu
+~ss -lnt
+~ping localhost
+~nc -l 6100
+####ss -lnt lista los puertos TCP en escucha y ss -lnu los UDP.
+}
+
+::t3-g-23::[markdown]Marca lo que tiene que acordar un protocolo de aplicación sobre TCP\:{
+~%33.33333%Quién habla primero
+~%33.33333%El formato de los mensajes
+~%33.33333%Dónde acaba cada mensaje, por ejemplo con un salto de línea
+~%-100%El número de hilos del servidor
+####TCP es un flujo continuo de bytes y no marca los límites de los mensajes; además, si los dos extremos esperan a la vez, se bloquean.
+}
+
+::t3-g-24::[markdown]Marca las situaciones que pueden dejar bloqueado un programa de red\:{
+~%25%Dos extremos TCP en readLine() esperando uno al otro
+~%25%Un receive() UDP sin soTimeout cuando el paquete se pierde
+~%25%Un println sin autoFlush cuyo texto se queda en el búfer
+~%25%Un servidor iterativo atendiendo a un cliente que no termina
+~%-100%Un hilo virtual esperando en readLine()
+####Esperar en readLine() dentro de un hilo virtual es normal y no bloquea a los demás clientes.
+}
+
+::t3-g-25::[markdown]Marca las diferencias reales entre TCP y UDP\:{
+~%25%TCP requiere conexión previa y UDP no
+~%25%TCP retransmite lo perdido y UDP no
+~%25%UDP envía paquetes independientes y TCP un flujo de bytes
+~%25%En UDP cada paquete lleva su propio destino
+~%-100%UDP garantiza el orden y TCP no
+####Al revés\: TCP garantiza entrega y orden; UDP puede perder o desordenar paquetes.
+}
+
+::t3-g-26::[markdown]Marca las pruebas que ayudan a aislar si un fallo está en el cliente o en el servidor\:{
+~%33.33333%Conectarse al servidor con nc o telnet
+~%33.33333%Usar nc -l como servidor para probar el cliente
+~%33.33333%Capturar el tráfico con Wireshark
+~%-100%Hacer ping a localhost
+####ping solo indica que se llega a la máquina, no que la aplicación funcione.
+}
+
+::t3-g-27::[markdown]Protocolo que utiliza ping para comprobar si un host es accesible (siglas)\:{
+=ICMP
+####Muchos servidores bloquean ICMP, por lo que un ping fallido no siempre significa que el servidor esté caído.
+}
+
+::t3-g-28::[markdown]Excepción que lanza el constructor de Socket cuando nadie escucha en el puerto de destino (solo el nombre de la clase)\:{
+=ConnectException
+=java.net.ConnectException
+####El mensaje es Connection refused.
+}
+
+::t3-g-29::[markdown]Clase de java.net que representa una dirección IP en TCP y en UDP\:{
+=InetAddress
+=java.net.InetAddress
+####Se obtiene con métodos estáticos como getByName.
+}
+
+::t3-g-30::[markdown]Comando de Linux que permite añadir retardo o pérdida de paquetes a una interfaz para probar una aplicación en malas condiciones de red\:{
+=tc
+####En localhost no hay latencia ni pérdidas, por lo que conviene simularlas.
+}
+
+::t3-g-31::[markdown]TCP conserva los límites entre los mensajes\: si el cliente envía dos mensajes, el servidor los recibe siempre por separado.{F
+####TCP es un flujo continuo de bytes; UDP sí conserva cada datagrama como un paquete independiente.
+}
+
+::t3-g-32::[markdown]Si DatagramSocket.send() termina sin excepción, el receptor ha recibido el paquete.{F
+####send() solo indica que el paquete ha salido. Para saber si llegó, el receptor debe responder y el emisor esperar con un tiempo límite.
+}
+
+::t3-g-33::[markdown]Un cliente UDP que funciona bien en localhost está probado en condiciones reales.{F
+####En localhost la latencia es casi cero y no se pierden paquetes; en una red wifi el cliente podría fallar.
+}
+
+::t3-g-34::[markdown]Si cada hilo de un servidor multihilo solo usa su propio socket, no hay problemas de concurrencia entre ellos.{T
+####Solo habría que sincronizar si compartieran datos, como la lista de usuarios de un chat.
+}

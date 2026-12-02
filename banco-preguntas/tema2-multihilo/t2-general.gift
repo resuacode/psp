@@ -1,0 +1,565 @@
+::t2-g-01::[markdown]Una web cuenta las visitas con un único contador entero que actualizan cientos de hilos a la vez. ¿Qué mecanismo es el más adecuado?{
+=Una clase atómica como `AtomicInteger`
+~Una variable `@Volatile`
+~Un `CyclicBarrier`
+~Un `ReadWriteLock`
+####Es un único valor con una operación sencilla (incrementar). `@Volatile` solo da visibilidad, no atomicidad, y un `ReadWriteLock` o una barrera resuelven otros problemas.
+}
+
+::t2-g-02::[markdown]Un banco hace transferencias que bloquean las dos cuentas implicadas, y dos transferencias en sentidos opuestos pueden quedarse bloqueadas para siempre. ¿Qué solución es la más habitual?{
+=Adquirir siempre los locks en el mismo orden, por ejemplo por identificador de cuenta
+~Usar `@Volatile` en el saldo de cada cuenta
+~Subir la prioridad del hilo que hace la transferencia
+~Usar `Thread.sleep()` entre los dos bloqueos
+####Un orden común rompe la espera circular, una de las condiciones del deadlock. Las prioridades y los `sleep` no eliminan la posibilidad de interbloqueo.
+}
+
+::t2-g-03::[markdown]Una aplicación no debe permitir más de 3 descargas simultáneas. Con hilos clásicos, ¿qué se usaría?{
+=Un `Semaphore` con 3 permisos
+~Un `CountDownLatch` con valor 3
+~Un `ReentrantLock`
+~Una `CopyOnWriteArrayList` de 3 elementos
+####El semáforo limita cuántos hilos usan un recurso a la vez. Con corrutinas existe `kotlinx.coroutines.sync.Semaphore`, que suspende en lugar de bloquear.
+}
+
+::t2-g-04::[markdown]Varias corrutinas en `Dispatchers.Default` actualizan un dato compartido y, dentro de la sección crítica, hay una llamada a una función `suspend`. ¿Por qué no se debe usar `synchronized`?{
+=Porque bloquea el hilo y pertenece a él, mientras que una corrutina puede reanudarse en otro hilo distinto
+~Porque `synchronized` no existe en Kotlin
+~Porque `synchronized` no protege datos compartidos
+~Porque las corrutinas siempre se ejecutan en un único hilo y no necesitan sincronización
+####Para corrutinas se usa `Mutex`, que suspende la corrutina en lugar de bloquear el hilo. Los problemas y la forma de elegir (atómicas para un valor, `Mutex` para varias operaciones) son los mismos que con hilos.
+}
+
+::t2-g-05::[markdown]¿Qué herramienta de corrutinas cumple el papel que tiene la `BlockingQueue` en el patrón productor-consumidor con hilos?{
+=Un `Channel`
+~Un `StateFlow`
+~Un `Mutex`
+~Un `CoroutineScope`
+####`send()` y `receive()` hacen lo que `put()` y `take()`, pero suspenden la corrutina en lugar de bloquear el hilo. Cerrar el canal con `close()` equivale al valor especial de fin.
+}
+
+::t2-g-06::[markdown]Un ViewModel debe avisar a la pantalla de que hay que mostrar un mensaje "Guardado correctamente" una sola vez, sin que se repita al girar el móvil. ¿Qué es más adecuado?{
+=Un `Channel` de eventos, porque cada mensaje se entrega una sola vez
+~Guardar el mensaje en el `StateFlow` de la pantalla
+~Un `Mutex` para que solo se muestre una vez
+~Un `ExecutorService` de un solo hilo
+####Un `StateFlow` siempre entrega su valor actual a quien empieza a observar, así que al recrearse la pantalla volvería a mostrar el mensaje. Un evento único se modela con un `Channel`.
+}
+
+::t2-g-07::[markdown]Una pantalla debe mostrar siempre los datos actuales, y una pantalla nueva que empiece a observar debe recibir el dato de inmediato. ¿Qué tipo se elige para exponer ese dato desde el ViewModel?{
+=`StateFlow`
+~`Channel`
+~`SharedFlow` con la configuración por defecto
+~Un `Flow` creado con `flow \{ \}`
+####`StateFlow` representa un estado\: siempre tiene valor y un nuevo observador lo recibe al instante. `SharedFlow` por defecto solo entrega los eventos posteriores, y un Flow normal no guarda nada.
+}
+
+::t2-g-08::[markdown]Un servidor mantiene 100.000 conexiones y casi todo el tiempo está esperando respuestas de red. ¿Qué opción es más razonable?{
+=Hilos virtuales o corrutinas, porque las esperas no ocupan un hilo del sistema operativo
+~Un hilo de plataforma por conexión
+~Un `newFixedThreadPool` con tantos hilos como núcleos
+~Un hilo daemon por conexión
+####Con tareas que pasan el tiempo esperando, hilos virtuales y corrutinas permiten cientos de miles de tareas sobre pocos hilos del SO. Un pool de tamaño fijo dejaría las conexiones esperando en cola.
+}
+
+::t2-g-09::[markdown]Se va a procesar una imagen enorme con cálculos intensivos que ocupan la CPU todo el tiempo. ¿Qué configuración encaja con el temario?{
+=Un pool fijo con tantos hilos como núcleos, o `Dispatchers.Default` si se usan corrutinas
+~Hilos virtuales, porque no ocupan un hilo del sistema
+~`Dispatchers.IO`, porque admite muchos más hilos
+~Un hilo por cada píxel
+####Para cálculo el número de hilos útiles está limitado por los núcleos. Los hilos virtuales no aportan ventaja porque un hilo que calcula nunca espera, y `IO` está pensado para operaciones que bloquean esperando.
+}
+
+::t2-g-10::[markdown]Una aplicación Java se ha quedado colgada y no consume CPU. El log no escribe nada. ¿Qué es lo primero que conviene hacer?{
+=Obtener un volcado de hilos (thread dump) para ver dónde espera cada hilo
+~Añadir `println()` por todo el código y volver a ejecutar
+~Subir la prioridad de todos los hilos
+~Reiniciar la aplicación y esperar a que el error se repita
+####Con el programa parado no hay logs nuevos, pero el volcado muestra qué hace cada hilo, y si hay un deadlock lo indica expresamente. Se puede obtener con `jcmd <PID> Thread.print` sin tocar el código.
+}
+
+::t2-g-11::[markdown]Un error intermitente desaparece al añadir un `println()` para investigarlo. ¿Qué conclusión es la correcta?{
+=Es un heisenbug\: el `println()` cambia la temporización, así que el error probablemente sigue ahí, oculto
+~El error se ha arreglado, porque `println` es seguro
+~El error era del compilador de Kotlin
+~Había un interbloqueo y println lo ha resuelto
+####Observar el programa altera el orden en que se intercalan los hilos. Que el error no se vea no significa que esté corregido.
+}
+
+::t2-g-12::[markdown]Se escribe un test para comprobar que un código con locks no se interbloquea. ¿Cuál de las dos opciones falla de verdad si hay un deadlock?{
+=`assertTimeoutPreemptively`, porque aborta el bloque al cumplirse el plazo
+~`assertTimeout`, porque comprueba el tiempo mientras se ejecuta el bloque
+~Ambas, ya que miden el tiempo igual
+~Ninguna\: un deadlock no se puede detectar con tests
+####`assertTimeout` espera a que el bloque termine para medir cuánto ha tardado, así que con un deadlock real el test se quedaría colgado en lugar de fallar.
+}
+
+::t2-g-13::[markdown]Una tarea de sincronización de datos debe completarse aunque el usuario cierre la aplicación. ¿Dónde se debe lanzar?{
+=En WorkManager (por ejemplo, con un `CoroutineWorker`)
+~En `viewModelScope`
+~En un `LaunchedEffect`
+~En un hilo daemon
+####Las corrutinas de `viewModelScope` se cancelan al abandonar la pantalla y desaparecen con la app. WorkManager las ejecuta el sistema y reintenta si fallan; un hilo daemon se cortaría con el programa.
+}
+
+::t2-g-14::[markdown]Hay que lanzar una búsqueda cuando el usuario pulsa un botón de un composable. ¿Qué herramienta de Compose se usa para lanzar la corrutina desde ese evento?{
+=`rememberCoroutineScope`
+~`LaunchedEffect`, que se ejecuta al pulsar
+~`produceState`
+~`collectAsStateWithLifecycle`
+####Los manejadores de eventos no son funciones `suspend`. `LaunchedEffect` se ejecuta al entrar el composable en la composición o cambiar su clave, no al pulsar un botón.
+}
+
+::t2-g-15::[markdown]Una actividad Android ejecuta una consulta de red de varios segundos directamente en el hilo principal. ¿Qué puede ocurrir y cuál es la solución con corrutinas?{
+=La interfaz se congela (ANR); se mueve la espera a una función `suspend`, por ejemplo con `withContext(Dispatchers.IO)`
+~Nada\: el hilo principal admite operaciones largas si se le sube la prioridad
+~Se lanza una `CancellationException`; se evita con `Dispatchers.Unconfined`
+~La consulta falla siempre; se evita usando `runBlocking` en el hilo principal
+####El hilo principal gestiona la interfaz y no debe bloquearse. `runBlocking` bloquea el hilo, por lo que no se debe usar en la interfaz de usuario.
+}
+
+::t2-g-16::[markdown]Un hilo y una corrutina reciben una petición de cancelación (`interrupt()` y `cancel()` respectivamente). ¿Qué tienen en común?{
+=Ambas son peticiones\: el hilo o la corrutina debe colaborar para detenerse
+~Ambas detienen la tarea de forma inmediata y forzosa
+~Ambas solo funcionan sobre tareas que están bloqueadas en una espera de red
+~Ambas lanzan siempre `InterruptedException`
+####Detener a la fuerza dejaría el trabajo a medias. El hilo consulta `isInterrupted` o recibe `InterruptedException` en una espera; la corrutina comprueba la cancelación en sus puntos de suspensión o con `isActive`.
+}
+
+::t2-g-17::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \{
+    runBlocking \{
+        launch \{
+            println("1")
+            Thread.sleep(300)
+            println("2")
+        \}
+        launch \{
+            println("3")
+        \}
+    \}
+\}
+```{
+=1, 2 y 3, cada uno en una línea
+~1, 3 y 2, cada uno en una línea
+~3, 1 y 2, cada uno en una línea
+~Un orden distinto cada vez
+####`runBlocking` usa un único hilo. Como `Thread.sleep()` bloquea el hilo, la segunda corrutina no puede empezar hasta que termine la primera. Con `delay(300)` se imprimiría 1, 3, 2.
+}
+
+::t2-g-18::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \{
+    runBlocking \{
+        try \{
+            coroutineScope \{
+                launch \{
+                    delay(100)
+                    throw IllegalStateException("fallo")
+                \}
+                launch \{
+                    try \{
+                        delay(1000)
+                        println("B completada")
+                    \} finally \{
+                        println("B cancelada")
+                    \}
+                \}
+            \}
+        \} catch (e\: IllegalStateException) \{
+            println("capturada\: $\{e.message\}")
+        \}
+    \}
+\}
+```{
+="B cancelada" y después "capturada\: fallo"
+~"B completada" y después "capturada\: fallo"
+~Solo "capturada\: fallo"
+~"B completada" y "B cancelada" y después "capturada\: fallo"
+####En `coroutineScope` el fallo de una hija cancela a las demás y se propaga hacia arriba. Como la cancelación es una excepción, el `finally` de B se ejecuta; "B completada" no llega a imprimirse.
+}
+
+::t2-g-19::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \= runBlocking \{
+    val handler \= CoroutineExceptionHandler \{ _, e -> println("handler\: $\{e.message\}") \}
+    supervisorScope \{
+        launch(handler) \{
+            delay(100)
+            throw IllegalStateException("fallo")
+        \}
+        launch \{
+            delay(300)
+            println("B completada")
+        \}
+    \}
+    println("fin")
+\}
+```{
+="handler\: fallo", "B completada" y "fin", en ese orden
+~"handler\: fallo" y "fin"; B se cancela
+~"B completada", "handler\: fallo" y "fin", en ese orden
+~Solo "fin"
+####En `supervisorScope` el fallo de una hija no cancela a sus hermanas\: B termina y el handler recoge la excepción no capturada de la hija que falla.
+}
+
+::t2-g-20::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \= runBlocking \{
+    val job \= launch \{
+        try \{
+            repeat(1000) \{ i ->
+                println("Paso $i")
+                delay(500)
+            \}
+        \} finally \{
+            println("Limpieza")
+        \}
+    \}
+    delay(1200)
+    job.cancelAndJoin()
+    println("fin")
+\}
+```{
+="Paso 0", "Paso 1", "Paso 2", "Limpieza" y "fin", en ese orden
+~"Paso 0", "Paso 1", "Paso 2" y "fin"; no se ejecuta el finally
+~Los 1000 pasos, "Limpieza" y "fin"
+~"Limpieza" y "fin" sin ningún paso
+####A los 1200 ms se cancela la corrutina, que estaba en el `delay` del paso 2 (los pasos ocurren a 0, 500 y 1000 ms). La cancelación lanza una excepción, así que el `finally` se ejecuta con normalidad.
+}
+
+::t2-g-21::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+fun main() \= runBlocking \{
+    val f \= flow \{
+        println("iniciado")
+        emit(1)
+    \}
+    f.collect \{ println("a$it") \}
+    f.collect \{ println("b$it") \}
+\}
+```{
+="iniciado", "a1", "iniciado" y "b1", en ese orden
+~"iniciado", "a1" y "b1", en ese orden
+~"a1" y "b1" sin "iniciado", porque el flow no se ejecuta
+~"iniciado" y "iniciado" y después "a1" y "b1"
+####Un Flow normal es "frío"\: no hace nada hasta que alguien lo recoge con `collect`, y cada recolector ejecuta el código desde el principio, como una receta que cada persona prepara por su cuenta.
+}
+
+::t2-g-22::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+fun main() \= runBlocking \{
+    val estado \= MutableStateFlow("A")
+    estado.value \= "B"
+    val job \= launch \{ estado.collect \{ println("recibido $it") \} \}
+    delay(100)
+    estado.value \= "C"
+    delay(100)
+    job.cancel()
+\}
+```{
+="recibido B" y "recibido C"
+~"recibido A", "recibido B" y "recibido C"
+~Solo "recibido C"
+~Solo "recibido B"
+####Un `StateFlow` siempre tiene un valor actual y el observador lo recibe al instante\: cuando empieza a observar el valor es "B" (el "A" ya se perdió), y después recibe cada cambio.
+}
+
+::t2-g-23::[markdown]Se emite "A" cuando nadie observa el `SharedFlow` (configuración por defecto). ¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+fun main() \= runBlocking \{
+    val eventos \= MutableSharedFlow<String>()
+    eventos.emit("A")
+    val job \= launch \{ eventos.collect \{ println("recibido $it") \} \}
+    delay(100)
+    eventos.emit("B")
+    delay(100)
+    job.cancel()
+\}
+```{
+="recibido B"
+~"recibido A" y "recibido B"
+~Nada
+~Solo "recibido A"
+####Un `SharedFlow` representa eventos\: quien se une después no oye lo anterior, como una emisora de radio. Por eso, a diferencia de `StateFlow`, no se entrega el valor previo.
+}
+
+::t2-g-24::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \= runBlocking \{
+    val antes \= Thread.currentThread().name
+    val dentro \= withContext(Dispatchers.IO) \{ Thread.currentThread().name \}
+    val despues \= Thread.currentThread().name
+    println(antes \=\= despues)
+    println(antes \=\= dentro)
+\}
+```{
+="true" y después "false"
+~"true" y "true"
+~"false" y "false"
+~"false" y "true"
+####`withContext` ejecuta el bloque en otro dispatcher (otro hilo) y después vuelve al original con el resultado. Por eso el nombre del hilo es el mismo antes y después, pero distinto dentro.
+}
+
+::t2-g-25::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+var contador \= 0
+val mutex \= Mutex()
+fun main() \= runBlocking \{
+    withContext(Dispatchers.Default) \{
+        repeat(1000) \{
+            launch \{
+                repeat(100) \{
+                    mutex.withLock \{ contador++ \}
+                \}
+            \}
+        \}
+    \}
+    println(contador)
+\}
+```{
+=100000, siempre
+~Un valor menor que 100000 por condición de carrera
+~1000
+~0
+####`Mutex.withLock` hace que solo una corrutina a la vez ejecute `contador++`, igual que `synchronized` con hilos, pero suspendiendo la corrutina en lugar de bloquear el hilo.
+}
+
+::t2-g-26::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+fun main() \= runBlocking \{
+    val estado \= MutableStateFlow(0)
+    withContext(Dispatchers.Default) \{
+        repeat(100) \{
+            launch \{
+                repeat(1000) \{ estado.update \{ it + 1 \} \}
+            \}
+        \}
+    \}
+    println(estado.value)
+\}
+```{
+=100000, siempre
+~Un valor menor que 100000 por condición de carrera
+~1000
+~Lanza ConcurrentModificationException
+####`update` realiza la lectura y la escritura como una operación atómica. Con `estado.value \= estado.value + 1` se leería y escribiría en dos pasos y se perderían incrementos.
+}
+
+::t2-g-27::[markdown]El texto del buscador es un `StateFlow`. ¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+@OptIn(FlowPreview\:\:class)
+fun main() \= runBlocking \{
+    val consulta \= MutableStateFlow("")
+    val job \= launch \{
+        consulta
+            .debounce(300)
+            .distinctUntilChanged()
+            .collect \{ println("busca '$it'") \}
+    \}
+    consulta.value \= "k"
+    delay(100)
+    consulta.value \= "ko"
+    delay(100)
+    consulta.value \= "kot"
+    delay(600)
+    job.cancel()
+\}
+```{
+=busca 'kot'
+~busca '', busca 'k', busca 'ko' y busca 'kot'
+~busca 'k', busca 'ko' y busca 'kot'
+~No imprime nada
+####`debounce(300)` solo deja pasar un valor si no llega otro en 300 ms. Los cambios llegan cada 100 ms, así que solo supera el filtro el último, "kot".
+}
+
+::t2-g-28::[markdown]Se ejecuta con la configuración habitual, sin la opción `-ea` de la JVM. ¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    assert(1 > 2) \{ "assert" \}
+    println("a")
+    try \{
+        require(1 > 2) \{ "require" \}
+    \} catch (e\: IllegalArgumentException) \{
+        println(e.message)
+    \}
+\}
+```{
+="a" y "require"
+~"a" y termina con un AssertionError
+~Solo "require"
+~Termina con un AssertionError sin imprimir nada
+####`assert` solo se comprueba si se lanza la JVM con `-ea` (desarrollo). `require` valida los argumentos y está siempre activo\: lanza `IllegalArgumentException`.
+}
+
+::t2-g-29::[markdown]¿Qué imprime este programa?
+```kotlin
+object Config \{
+    var enabled \= false
+\}
+inline fun debugLog(message\: () -> String) \{
+    if (Config.enabled) println(message())
+\}
+fun main() \{
+    debugLog \{
+        println("construyendo mensaje")
+        "mensaje"
+    \}
+    println("fin")
+\}
+```{
+=Solo "fin"
+~"construyendo mensaje" y "fin"
+~"construyendo mensaje", "mensaje" y "fin"
+~"mensaje" y "fin"
+####El mensaje se pasa como lambda para que, con la depuración desactivada, ni siquiera se construya el texto. Así se pueden dejar los mensajes en el código sin coste.
+}
+
+::t2-g-30::[markdown]Dos hilos se han interbloqueado. ¿Qué imprime este programa?
+```kotlin
+import java.lang.management.ManagementFactory
+import kotlin.concurrent.thread
+fun main() \{
+    val a \= Any()
+    val b \= Any()
+    thread(isDaemon \= true) \{
+        synchronized(a) \{
+            Thread.sleep(300)
+            synchronized(b) \{ \}
+        \}
+    \}
+    thread(isDaemon \= true) \{
+        synchronized(b) \{
+            Thread.sleep(300)
+            synchronized(a) \{ \}
+        \}
+    \}
+    Thread.sleep(1000)
+    val ids \= ManagementFactory.getThreadMXBean().findDeadlockedThreads()
+    println(ids?.size)
+\}
+```{
+=2
+~0
+~null
+~1
+####`findDeadlockedThreads()` del `ThreadMXBean` devuelve los identificadores de los hilos interbloqueados. Esa misma información puede consultarse desde el código para registrarla, por ejemplo, en un log.
+}
+
+::t2-g-31::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.*
+fun main() \= runBlocking \{
+    val canal \= Channel<Int>()
+    launch \{
+        for (i in 1..3) canal.send(i)
+    \}
+    var suma \= 0
+    for (x in canal) suma +\= x
+    println(suma)
+\}
+```{
+=No imprime nada y el programa se queda esperando
+~Imprime 6 y termina
+~Lanza una excepción al terminar el productor
+~Imprime 0 y termina
+####Hay que cerrar el canal con `close()` para que el bucle `for` del consumidor sepa que no llegarán más elementos. Sin él, el consumidor queda suspendido esperando para siempre, igual que ocurriría con `take()` sin valor de fin.
+}
+
+::t2-g-32::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicInteger
+fun main() \= runBlocking \{
+    val hechas \= AtomicInteger()
+    repeat(100_000) \{
+        launch \{
+            delay(500)
+            hechas.incrementAndGet()
+        \}
+    \}
+    println("lanzadas")
+    delay(2000)
+    println(hechas.get())
+\}
+```{
+="lanzadas" y después 100000
+~Falla con OutOfMemoryError por crear 100.000 corrutinas
+~100000 y después "lanzadas"
+~"lanzadas" y después un valor menor que 100000
+####Las corrutinas son muy ligeras y cada una que espera con `delay()` no ocupa ningún hilo. Con 100.000 hilos de plataforma sería inviable.
+}
+
+::t2-g-33::[markdown]Marca las operaciones que bloquean el hilo mientras esperan\:{
+~%33.33333%`Thread.sleep(1000)`
+~%33.33333%`take()` de una `BlockingQueue` vacía
+~%33.33333%Entrar en un `synchronized` ocupado
+~%-100%`delay(1000)` dentro de una corrutina
+~%-100%`mutex.withLock \{ \}` de `kotlinx.coroutines`
+####`delay`, `Mutex`, `send` y `receive` suspenden la corrutina y dejan libre el hilo; sus equivalentes con hilos lo bloquean.
+}
+
+::t2-g-34::[markdown]Marca los pares (con hilos, con corrutinas) que se corresponden\:{
+~%25%`BlockingQueue`, `Channel`
+~%25%`synchronized` o `ReentrantLock`, `Mutex`
+~%25%`Thread.interrupt()`, `Job.cancel()`
+~%25%`Thread.sleep()`, `delay()`
+~%-100%`Semaphore`, `Dispatchers.IO`
+####`Dispatchers.IO` no es un semáforo\: decide en qué hilos se ejecuta la corrutina. El equivalente corrutinas del semáforo es `kotlinx.coroutines.sync.Semaphore`.
+}
+
+::t2-g-35::[markdown]Marca las herramientas útiles para investigar una aplicación multihilo que se ha quedado parada\:{
+~%25%`jcmd <PID> Thread.print` para volcar los hilos
+~%25%VisualVM, para ver si los hilos trabajan o esperan
+~%25%`ThreadMXBean.findDeadlockedThreads()`
+~%25%Un log que incluya el nombre del hilo y la hora
+~%-100%Cambiar la prioridad de los hilos para que el planificador los desbloquee
+####Las prioridades son solo sugerencias y no deshacen un interbloqueo. Nombrar los hilos facilita el log, los breakpoints condicionales y los volcados.
+}
+
+::t2-g-36::[markdown]Marca los motivos por los que `viewModelScope` es un buen lugar para lanzar corrutinas en Android\:{
+~%33.33333%El ViewModel sobrevive a cambios como girar el móvil
+~%33.33333%Las corrutinas se cancelan automáticamente cuando el ViewModel se limpia
+~%33.33333%Encaja con exponer el estado de la pantalla en un `StateFlow`
+~%-100%Las corrutinas siguen ejecutándose aunque se cierre la aplicación
+####Si la tarea debe terminarse pase lo que pase con la aplicación, se usa WorkManager, no `viewModelScope`.
+}
+
+::t2-g-37::[markdown]Palabra clave de Kotlin que marca una función que puede suspender su ejecución sin bloquear el hilo\:{
+=suspend
+####Solo se puede llamar desde otra función `suspend` o desde una corrutina.
+}
+
+::t2-g-38::[markdown]Dispatcher de corrutinas indicado para trabajo que usa la CPU todo el rato (escribe `Dispatchers.` y el nombre, o solo el nombre)\:{
+=Dispatchers.Default
+=Default
+####Tiene tantos hilos como núcleos\: más hilos no ayudarían en tareas de cálculo. `IO` es para operaciones que bloquean esperando.
+}
+
+::t2-g-39::[markdown]Una función marcada con `suspend` nunca bloquea el hilo, aunque en su interior llame a `Thread.sleep()`.{F
+####Poner `suspend` no basta\: dentro debe llamar a funciones que suspendan, como `delay()`. Una función `suspend` que llame a `Thread.sleep()` seguirá bloqueando el hilo.
+}
+
+::t2-g-40::[markdown]`Dispatchers.Main` está disponible en cualquier programa Kotlin, incluidas las aplicaciones de consola.{F
+####Solo existe en aplicaciones con interfaz de usuario, como Android, porque representa el hilo de la interfaz.
+}

@@ -1,0 +1,269 @@
+::t3-s2-01::[markdown]Una aplicación de mensajería necesita que no se pierda ni una letra de cada mensaje. ¿Qué tipo de socket encaja mejor?{
+=Sockets de flujo (TCP)
+~Sockets de datagrama (UDP)
+~Cualquiera, porque ambos garantizan la entrega
+~Ninguno\: los sockets no garantizan nada
+####TCP es fiable\: retransmite lo que se pierde y entrega los datos en orden. Para un chat merece la pena esperar a que lleguen.
+}
+
+::t3-s2-02::[markdown]En la arquitectura cliente-servidor, ¿quién inicia la comunicación y quién debe conocer la dirección IP y el puerto del otro?{
+=El cliente inicia y conoce la dirección del servidor
+~El servidor inicia y conoce la dirección del cliente
+~Cualquiera de los dos, indistintamente
+~El cliente inicia y el servidor conoce de antemano su IP
+####El servidor espera pasivamente en un puerto; es el cliente quien da el primer paso, y el servidor averigua su dirección cuando este se conecta.
+}
+
+::t3-s2-03::[markdown]¿Por qué se arranca primero el servidor y después el cliente?{
+=Si el cliente intenta conectar y nadie escucha en ese puerto, la conexión falla
+~Porque el cliente necesita recibir primero la IP del servidor
+~Porque el servidor envía siempre el primer mensaje
+~Porque dos clientes no pueden usar el mismo puerto
+####El rol del servidor es estar a la escucha; sin un proceso escuchando, el intento de conexión del cliente se rechaza.
+}
+
+::t3-s2-04::[markdown]Un socket queda identificado por una dirección IP y un puerto. ¿Para qué sirve el puerto?{
+=Para identificar qué proceso o aplicación del host recibe los datos
+~Para identificar el host dentro de la red
+~Para indicar si el socket usa TCP o UDP
+~Para cifrar los datos que viajan
+####La IP identifica la máquina (el edificio) y el puerto la aplicación concreta (la oficina). El sistema operativo necesita ambos para entregar cada dato.
+}
+
+::t3-s2-05::[markdown]Mil clientes se conectan al mismo puerto 80 de un servidor. ¿Por qué el sistema operativo no mezcla sus datos?{
+=Cada conexión TCP se identifica por la pareja completa\: IP y puerto del servidor, e IP y puerto del cliente
+~Porque el servidor abre un puerto distinto para cada cliente
+~Porque TCP solo permite un cliente por puerto
+~Porque los datos de cada cliente van cifrados con una clave distinta
+####Aunque el puerto del servidor sea el mismo, cada cliente tiene su propia IP o su propio puerto, así que cada conexión es distinta.
+}
+
+::t3-s2-06::[markdown]En una videollamada se pierde un fragmento de audio. ¿Por qué es preferible usar UDP en lugar de TCP?{
+=Esperar a recuperar el fragmento retrasaría todo lo posterior y la conversación quedaría desfasada
+~Porque UDP garantiza que el audio llegue sin errores
+~Porque TCP no permite enviar audio
+~Porque UDP establece una conexión más segura
+####Un dato que llega tarde ya no sirve\: es mejor un pequeño corte que un retraso acumulado.
+}
+
+::t3-s2-07::[markdown]Un servidor TCP necesita esperar clientes y hablar con cada uno de ellos. ¿Qué clases de java.net usa?{
+=ServerSocket para esperar clientes y Socket para hablar con cada uno
+~Solo ServerSocket, que sirve para las dos cosas
+~DatagramSocket y DatagramPacket
+~Solo Socket, que también escucha en el puerto
+####ServerSocket solo espera; cada Socket que devuelve accept() sirve para hablar con un cliente concreto.
+}
+
+::t3-s2-08::[markdown]¿Qué imprime este programa? Ningún proceso escucha en el puerto `puertoCerrado`.
+```kotlin
+try \{
+    Socket("localhost", puertoCerrado)
+    println("conectado")
+\} catch (e\: Exception) \{
+    println(e.javaClass.simpleName)
+\}
+```{
+=ConnectException
+~conectado
+~SocketTimeoutException
+~BindException
+####El constructor de Socket intenta conectar inmediatamente. Si nadie escucha en el puerto, la conexión se rechaza (Connection refused) y se lanza ConnectException.
+}
+
+::t3-s2-09::[markdown]Otro proceso ya está escuchando en el puerto 5000. ¿Qué ocurre al ejecutar esta línea?
+```kotlin
+val server \= ServerSocket(5000)
+```{
+=Se lanza BindException (Address already in use)
+~Se crea sin problemas y comparten el puerto
+~Se lanza ConnectException (Connection refused)
+~Se espera hasta que el puerto quede libre
+####ServerSocket(port) falla si otro proceso usa ya el puerto, algo que suele ocurrir si dejamos abierta una ejecución anterior del servidor.
+}
+
+::t3-s2-10::[markdown]¿Qué imprime este programa? (cliente y servidor en el mismo programa)
+```kotlin
+val server \= ServerSocket(0)
+val puerto \= server.localPort
+val cliente \= Socket("localhost", puerto)
+val atendido \= server.accept()
+println(atendido.localPort \=\= puerto)
+println(atendido.port \=\= cliente.localPort)
+```{
+=true y true
+~true y false
+~false y true
+~false y false
+####accept() devuelve un Socket nuevo cuyo puerto local es el del servidor y cuyo puerto remoto es el del cliente.
+}
+
+::t3-s2-11::[markdown]El otro extremo ya ha cerrado la conexión. ¿Qué imprime este código?
+```kotlin
+val cliente \= Socket("localhost", puerto)
+val atendido \= server.accept()
+atendido.close()
+val entrada \= BufferedReader(InputStreamReader(cliente.getInputStream()))
+println(cliente.isConnected)
+println(entrada.readLine())
+```{
+=true y null
+~false y null
+~true y una cadena vacía
+~false y se lanza una excepción
+####isConnected solo indica que el socket llegó a conectarse; no detecta que el otro extremo haya cerrado. Eso se descubre al leer\: readLine() devuelve null.
+}
+
+::t3-s2-12::[markdown]El receptor no está en marcha. ¿Qué imprime este emisor UDP?
+```kotlin
+val socket \= DatagramSocket()
+val datos \= "hola".toByteArray()
+val destino \= InetAddress.getByName("localhost")
+socket.send(DatagramPacket(datos, datos.size, destino, puertoSinReceptor))
+println("enviado")
+```{
+=enviado
+~Se lanza ConnectException
+~Se lanza BindException
+~No imprime nada y se queda esperando
+####En UDP no hay conexión\: send() solo indica que el paquete ha salido, no que haya llegado.
+}
+
+::t3-s2-13::[markdown]Un cliente UDP espera una respuesta que nunca llega. ¿Qué ocurre en la línea del receive?
+```kotlin
+val socket \= DatagramSocket()
+socket.soTimeout \= 300
+socket.receive(DatagramPacket(ByteArray(10), 10))
+```{
+=Tras 300 ms se lanza SocketTimeoutException
+~Se queda bloqueado para siempre
+~Devuelve un paquete vacío
+~Se lanza ConnectException
+####soTimeout limita la espera del receive. Es especialmente importante en UDP, porque un paquete puede perderse y no llegar nunca.
+}
+
+::t3-s2-14::[markdown]El servidor UDP recibe el mensaje "hola" en un buffer de 1024 bytes. ¿Qué imprime este código?
+```kotlin
+val buffer \= ByteArray(1024)
+val packet \= DatagramPacket(buffer, buffer.size)
+socket.receive(packet)
+println(packet.length)
+println(String(packet.data).length)
+```{
+=4 y 1024
+~4 y 4
+~1024 y 1024
+~1024 y 4
+####packet.length son los bytes realmente recibidos, pero data es el buffer entero. Por eso se usa String(packet.data, 0, packet.length).
+}
+
+::t3-s2-15::[markdown]Se envía el mensaje "abcdefghij" (10 bytes) y el receptor usa un buffer de 4 bytes. ¿Qué imprime?
+```kotlin
+val packet \= DatagramPacket(ByteArray(4), 4)
+socket.receive(packet)
+println(String(packet.data, 0, packet.length))
+```{
+=abcd
+~abcdefghij
+~Se lanza una excepción
+~Nada, porque el paquete se descarta entero
+####Si el buffer es menor que el mensaje, los bytes que no caben se pierden.
+}
+
+::t3-s2-16::[markdown]¿Qué constructor de DatagramSocket usa normalmente un servidor UDP?{
+=DatagramSocket(puerto), para escuchar en un puerto fijo
+~DatagramSocket(), que asigna un puerto aleatorio
+~DatagramSocket(host, puerto), para conectar con el cliente
+~Ninguno\: un servidor UDP usa ServerSocket
+####El cliente puede usar el constructor sin argumentos (puerto aleatorio), pero el servidor debe tener un puerto fijo que los clientes conozcan.
+}
+
+::t3-s2-17::[markdown]¿Qué imprime este código?
+```kotlin
+println(InetAddress.getByName("localhost").hostAddress)
+```{
+=127.0.0.1
+~localhost
+~0.0.0.0
+~192.168.1.5
+####getByName obtiene la dirección IP a partir de un nombre de host; hostAddress la devuelve como String.
+}
+
+::t3-s2-18::[markdown]¿Por qué InetAddress.getByName("google.com") puede tardar o fallar?{
+=Debe hacer una consulta DNS, que puede tardar o fallar si no hay red
+~Porque abre una conexión TCP con el servidor
+~Porque InetAddress no tiene constructores públicos
+~Porque solo admite direcciones IPv6
+####Al resolver un nombre se consulta el DNS. Que no tenga constructores públicos es solo la forma de obtener instancias.
+}
+
+::t3-s2-19::[markdown]Marca los escenarios en los que UDP es una buena elección\:{
+~%25%Videollamada
+~%25%Posición de los jugadores en un juego en tiempo real
+~%25%Lecturas periódicas de un sensor
+~%25%Consultas DNS
+~%-100%Hacer una transferencia bancaria
+####En esos casos un dato perdido se sustituye enseguida por otro o se vuelve a preguntar. En un pago, un dato perdido o incorrecto es inaceptable, y se usa TCP.
+}
+
+::t3-s2-20::[markdown]Marca las características de los sockets de flujo (TCP)\:{
+~%25%Orientados a conexión
+~%25%Entregan los datos en el mismo orden en que se enviaron
+~%25%Retransmiten los paquetes perdidos
+~%25%Transmiten un flujo continuo de bytes sin límites entre mensajes
+~%-100%No garantizan la entrega de los datos
+####La falta de garantías es propia de UDP. En TCP son las aplicaciones quienes acuerdan dónde acaba cada mensaje.
+}
+
+::t3-s2-21::[markdown]Marca las funciones propias del servidor en el modelo cliente-servidor\:{
+~%33.33333%Está a la escucha en un puerto específico
+~%33.33333%Espera pasivamente a que lleguen peticiones
+~%33.33333%Procesa las peticiones y envía una respuesta
+~%-100%Inicia la conexión con el cliente
+~%-100%Necesita conocer de antemano la IP de cada cliente
+####El servidor tiene rol pasivo; el cliente es quien conoce la IP y el puerto del servidor e inicia la conexión.
+}
+
+::t3-s2-22::[markdown]Marca las clases de java.net que puede usar un programa que se comunica por UDP\:{
+~%33.33333%DatagramSocket
+~%33.33333%DatagramPacket
+~%33.33333%InetAddress
+~%-100%ServerSocket
+####ServerSocket es exclusiva de TCP. InetAddress se usa en ambos protocolos para representar una dirección, por ejemplo el destino de un paquete.
+}
+
+::t3-s2-23::[markdown]Siglas del protocolo que usan los sockets de flujo (orientado a conexión y fiable)\:{
+=TCP
+####TCP\: Transmission Control Protocol.
+}
+
+::t3-s2-24::[markdown]Método de ServerSocket que bloquea la ejecución hasta que llega un cliente y devuelve un Socket (solo el nombre del método)\:{
+=accept
+=accept()
+####accept() devuelve un Socket nuevo conectado a ese cliente.
+}
+
+::t3-s2-25::[markdown]Propiedad de DatagramSocket que fija el tiempo máximo de espera de receive\:{
+=soTimeout
+=setSoTimeout
+=setSoTimeout()
+####Si se agota, se lanza SocketTimeoutException.
+}
+
+::t3-s2-26::[markdown]Nombre del modelo en el que todos los nodos actúan a la vez como clientes y servidores, sin servidor centralizado (siglas o nombre)\:{
+=P2P
+=peer-to-peer
+=peer to peer
+####Se usa, por ejemplo, para compartir ficheros grandes.
+}
+
+::t3-s2-27::[markdown]Si el cliente envía dos mensajes seguidos por TCP, el servidor siempre los recibe por separado, tal como se enviaron.{F
+####TCP es un flujo continuo de bytes\: puede llegar todo junto o un mensaje cortado en dos. Por eso las aplicaciones acuerdan dónde acaba cada mensaje, por ejemplo con un salto de línea.
+}
+
+::t3-s2-28::[markdown]En UDP, cada DatagramPacket que se envía debe llevar su propia dirección y puerto de destino.{T
+####En TCP el destino se indica una sola vez, al conectar; en UDP cada paquete es una postal con su propia dirección.
+}
+
+::t3-s2-29::[markdown]Socket.isConnected permite saber si la conexión sigue viva en este momento.{F
+####Solo indica que el socket llegó a conectarse. Que el otro extremo haya cerrado se descubre al leer o escribir.
+}

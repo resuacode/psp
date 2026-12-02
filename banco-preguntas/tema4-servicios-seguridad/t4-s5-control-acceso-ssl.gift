@@ -1,0 +1,294 @@
+::t4-s5-01::[markdown]Un usuario ya ha demostrado quién es con su contraseña y ahora el sistema decide si puede borrar un documento. ¿Qué proceso es el segundo?{
+=Autorización, que siempre se realiza después de la autenticación
+~Autenticación, que siempre se realiza después de la autorización
+~Autorización, que puede hacerse antes de saber quién es el usuario
+~Cifrado, que sustituye a la autenticación
+####El orden siempre es el mismo\: primero se comprueba quién eres (autenticación) y después qué puedes hacer (autorización).
+}
+
+::t4-s5-02::[markdown]Una app pide la contraseña y además un código que llega al móvil del usuario (2FA). ¿Qué tipo de factor es el código?{
+=Algo que se tiene
+~Algo que se sabe
+~Algo que se es
+~Algo que se hereda del rol
+####La contraseña es algo que sabes y el token 2FA es algo que tienes; así, aunque roben la contraseña, no se puede entrar sin el otro factor.
+}
+
+::t4-s5-03::[markdown]Se quiere indicar, para un documento compartido concreto, quién puede leerlo y quién editarlo. ¿Qué mecanismo encaja mejor?{
+=Una ACL asociada a ese recurso
+~Un token 2FA
+~Un certificado autofirmado
+~Un keystore PKCS12
+####Una ACL indica para un recurso concreto quién puede acceder. Los roles son más adecuados para gestionar permisos de toda una organización.
+}
+
+::t4-s5-04::[markdown]¿Qué imprime este programa?
+```kotlin
+enum class Rol \{ ADMIN, USER, GUEST \}
+data class Usuario(val nombre\: String, val rol\: Rol)
+class ServicioSeguro \{
+    fun borrarBaseDeDatos(usuario\: Usuario) \{
+        if (usuario.rol \=\= Rol.ADMIN) \{
+            println("Base de datos borrada.")
+        \} else \{
+            throw SecurityException("Acceso denegado\: Se requiere rol ADMIN")
+        \}
+    \}
+\}
+fun main() \{
+    val s \= ServicioSeguro()
+    s.borrarBaseDeDatos(Usuario("ana", Rol.ADMIN))
+    try \{
+        s.borrarBaseDeDatos(Usuario("luis", Rol.GUEST))
+    \} catch (e\: SecurityException) \{
+        println(e.message)
+    \}
+\}
+```{
+=Base de datos borrada. y después Acceso denegado\: Se requiere rol ADMIN
+~Solo Base de datos borrada.
+~Acceso denegado\: Se requiere rol ADMIN dos veces
+~Base de datos borrada. dos veces
+####El ADMIN pasa la comprobación; para GUEST se lanza SecurityException con ese mensaje, que capturamos e imprimimos. Verificado ejecutándolo.
+}
+
+::t4-s5-05::[markdown]¿Qué ocurre al ejecutar este código con la clase `ServicioSeguro` del apartado?
+```kotlin
+val s \= ServicioSeguro()
+s.borrarBaseDeDatos(Usuario("eva", Rol.USER))
+println("Hecho")
+```{
+=Se lanza SecurityException y no se imprime "Hecho"
+~Se imprime "Base de datos borrada." y después "Hecho"
+~Se imprime "Hecho" sin borrar nada
+~No compila porque USER no está definido
+####Solo ADMIN está autorizado; cualquier otro rol (USER o GUEST) cae en el else, que deniega el acceso lanzando la excepción. Verificado ejecutándolo.
+}
+
+::t4-s5-06::[markdown]Una app móvil oculta el botón "Borrar" a los usuarios sin permiso. ¿Basta con eso?{
+=No\: un atacante puede enviar la petición directamente, así que se comprueba siempre en el servidor
+~Sí, si el botón se oculta con código ofuscado
+~Sí, porque el servidor confía en lo que muestra el cliente
+~Solo hace falta si la app usa HTTP en lugar de HTTPS
+####La comprobación de permisos debe estar en el propio servicio; además, si no se cumple el permiso, se deniega el acceso.
+}
+
+::t4-s5-07::[markdown]La clase se llama `SSLSocket`, pero SSL está obsoleto. ¿Qué se usa en realidad hoy?{
+=TLS, en sus versiones 1.2 y 1.3
+~SSL 3.0, que es el más compatible
+~TLS 1.0 y 1.1, por ser los más ligeros
+~SSH en lugar de TLS
+####TLS es el sucesor de SSL; las versiones admitidas hoy son TLS 1.2 y TLS 1.3. SSL es inseguro.
+}
+
+::t4-s5-08::[markdown]¿Cuál de estas propiedades NO la proporciona TLS por sí solo?{
+=Comprobar que el usuario tiene permiso para borrar un recurso
+~Que nadie pueda leer los datos en tránsito
+~Que nadie pueda modificar los datos en tránsito
+~Comprobar que nos conectamos al servidor real
+####TLS ofrece cifrado, integridad y autenticación del servidor mediante certificados. Decidir qué puede hacer cada usuario es autorización y lo resuelve la aplicación.
+}
+
+::t4-s5-09::[markdown]¿Qué papel tiene la autoridad de certificación (CA) en un certificado digital?{
+=Firma el certificado respaldando que la clave pública pertenece a esa identidad
+~Genera y guarda la clave privada del servidor
+~Cifra el tráfico entre cliente y servidor
+~Descifra los datos cuando el cliente no tiene la clave
+####El certificado asocia una identidad (p. ej. un dominio) con una clave pública y lo firma una CA de confianza, como la policía respalda el DNI.
+}
+
+::t4-s5-10::[markdown]El servidor solo admite TLS 1.3 y el cliente se ha limitado a TLS 1.2. ¿Qué ocurre?
+```kotlin
+  // Servidor (keystore ya configurado con las propiedades javax.net.ssl.keyStore*)
+val srv \= SSLServerSocketFactory.getDefault().createServerSocket(8443) as SSLServerSocket
+srv.enabledProtocols \= arrayOf("TLSv1.3")
+  // Cliente\: truststore con el certificado del servidor ya configurado
+val sock \= factory.createSocket("localhost", 8443) as SSLSocket
+sock.enabledProtocols \= arrayOf("TLSv1.2")
+sock.startHandshake()
+```{
+=startHandshake() lanza SSLHandshakeException (protocol_version)
+~Se negocia TLS 1.2 porque el cliente manda
+~Se negocia TLS 1.3 porque el servidor manda
+~Se conecta sin cifrado
+####Ambos extremos deben coincidir en algún protocolo; sin versión común el handshake falla con "Received fatal alert\: protocol_version". Verificado con un servidor y un cliente locales.
+}
+
+::t4-s5-11::[markdown]El servidor se configura solo con TLS 1.2 y el cliente usa los valores por defecto. ¿Qué imprime el cliente?
+```kotlin
+  // Servidor (keystore ya configurado con las propiedades javax.net.ssl.keyStore*)
+val srv \= SSLServerSocketFactory.getDefault().createServerSocket(8443) as SSLServerSocket
+srv.enabledProtocols \= arrayOf("TLSv1.2")
+  // Cliente\: truststore con el certificado del servidor ya configurado
+val sock \= factory.createSocket("localhost", 8443) as SSLSocket
+sock.startHandshake()
+println(sock.session.protocol)
+```{
+=TLSv1.2
+~TLSv1.3
+~SSLv3
+~TLS
+####El cliente admite TLS 1.2 y 1.3 por defecto y se negocia el protocolo más alto en común\: aquí solo el 1.2. Si el servidor admite TLS 1.3 (como en el temario), saldría TLSv1.3. Verificado ejecutándolo.
+}
+
+::t4-s5-12::[markdown]El truststore del cliente contiene el certificado del servidor (`CN\=localhost`), que escucha en 127.0.0.1. ¿Qué ocurre?
+```kotlin
+val sock \= factory.createSocket("127.0.0.1", 8443) as SSLSocket
+val p \= sock.sslParameters
+p.endpointIdentificationAlgorithm \= "HTTPS"
+sock.sslParameters \= p
+sock.startHandshake()
+```{
+=SSLHandshakeException\: el certificado no es válido para esa dirección
+~Se conecta, porque el certificado está en el truststore
+~Se conecta, pero imprime una advertencia
+~No compila\: endpointIdentificationAlgorithm es de solo lectura
+####Con la comprobación del nombre activada no basta con que el certificado sea de confianza\: debe corresponder al servidor al que nos conectamos (aquí falla porque el certificado de prueba no tiene un nombre alternativo para la IP). Sin esa línea, un SSLSocket conectaría. Verificado ejecutándolo.
+}
+
+::t4-s5-13::[markdown]¿Por qué el cliente nunca debe tener la clave privada del servidor, y por eso se exporta solo el certificado con `keytool -exportcert`?{
+=Quien tenga la clave privada podría hacerse pasar por el servidor
+~Porque la clave privada ocupa demasiado para el truststore
+~Porque el cliente solo puede importar ficheros .cer
+~Porque la clave privada caduca antes que el certificado
+####El certificado solo contiene la parte pública; la clave privada es la que demuestra la identidad del servidor y debe quedarse en su keystore.
+}
+
+::t4-s5-14::[markdown]Se genera el almacén con `keytool -genkeypair ... -keystore servidor.p12 -storetype PKCS12`. ¿Qué es PKCS12 respecto a JKS?{
+=El formato recomendado y predeterminado desde Java 9, que sustituye al antiguo formato propietario JKS
+~Un formato solo para truststores, no para keystores
+~Un formato más antiguo que JKS
+~Un algoritmo de cifrado simétrico
+####Los ficheros .p12 son PKCS12; JKS es el formato propietario antiguo.
+}
+
+::t4-s5-15::[markdown]Al cifrar datos en reposo, ¿cuál es el problema principal que menciona el temario?{
+=Dónde guardar la clave\: si está junto a los datos cifrados, equivale a dejar la llave pegada a la caja fuerte
+~Que AES no puede cifrar ficheros grandes
+~Que el IV debe mantenerse en secreto en un servidor aparte
+~Que cifrar impide después descifrar
+####La clave se guarda en otro lugar protegido, como el Android Keystore.
+}
+
+::t4-s5-16::[markdown]¿Qué ocurre con `EncryptedSharedPreferences` (`androidx.security\:security-crypto`)?{
+=Está obsoleta desde 2025; se puede usar el Android Keystore directamente o Tink
+~Es la única forma admitida de guardar claves en Android
+~Se ha movido al JDK con el nombre CipherOutputStream
+~Solo funciona en dispositivos sin Keystore por hardware
+####Tampoco se deben guardar tokens o claves en claro en SharedPreferences o DataStore.
+}
+
+::t4-s5-17::[markdown]Este código cifra con AES-GCM un texto que ocupa 25 bytes y lo guarda en un fichero. ¿Cuántos bytes ocupa el fichero?
+```kotlin
+val iv \= ByteArray(12).also \{ SecureRandom().nextBytes(it) \}
+val cipher \= Cipher.getInstance("AES/GCM/NoPadding")
+cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+FileOutputStream("datos_secretos.dat").use \{ fos ->
+    fos.write(iv)
+    CipherOutputStream(fos, cipher).use \{ cos ->
+        cos.write(texto.toByteArray())
+    \}
+\}
+```{
+=53
+~25
+~37
+~41
+####12 bytes de IV + 25 de texto cifrado + 16 de la etiqueta de autenticación de GCM (128 bits) \= 53. Verificado ejecutándolo con "Información confidencial" (25 bytes en UTF-8).
+}
+
+::t4-s5-18::[markdown]En el código anterior, ¿por qué se escribe el IV al principio del fichero sin cifrar?{
+=Porque hace falta para descifrar después y no es secreto
+~Porque sin el IV el fichero no se puede abrir con ningún programa
+~Porque el IV es la clave AES y hay que guardarla junto a los datos
+~Porque GCM obliga a que el IV sea el primer byte cifrado
+####El IV se guarda al inicio para poder descifrarlo después; lo que debe protegerse es la clave, no el IV.
+}
+
+::t4-s5-19::[markdown]Se intenta descifrar el fichero con un IV distinto al usado al cifrar (aquí, doce ceros). ¿Qué ocurre?
+```kotlin
+val todo \= File("datos_secretos.dat").readBytes()
+val cipher \= Cipher.getInstance("AES/GCM/NoPadding")
+cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, ByteArray(12)))
+println(String(cipher.doFinal(todo.copyOfRange(12, todo.size))))
+```{
+=Lanza AEADBadTagException\: la autenticación del mensaje falla
+~Imprime el texto original
+~Imprime caracteres ilegibles
+~Devuelve un array vacío sin error
+####GCM autentica los datos con el IV y la clave\: con un IV incorrecto la etiqueta no coincide ("Tag mismatch") y no se devuelve ningún texto. Verificado ejecutándolo.
+}
+
+::t4-s5-20::[markdown]¿Qué intenta imprimir esta línea del cliente y por qué solo se ve algo si el handshake se completa?
+```kotlin
+socket.startHandshake()
+println("Protocolo\: $\{socket.session.protocol\}, cifrado\: $\{socket.session.cipherSuite\}")
+```{
+=La versión de TLS y la suite de cifrado negociadas con el servidor
+~La contraseña del keystore del servidor
+~El contenido del certificado del servidor en Base64
+~El número de bytes enviados hasta ahora
+####startHandshake() inicia la negociación de claves; si termina bien, la sesión informa de lo acordado (por ejemplo TLSv1.3 con TLS_AES_256_GCM_SHA384). Verificado ejecutándolo.
+}
+
+::t4-s5-21::[markdown]Marque las ventajas de gestionar permisos con roles (RBAC)\:{
+~%33.33333%Al incorporar a alguien basta con asignarle el rol, sin recordar sus permisos uno a uno
+~%33.33333%Si cambia de puesto se le cambia el rol
+~%33.33333%Resulta sencillo saber quién puede hacer qué
+~%-100%Hace innecesaria la autenticación
+~%-100%Permite omitir la comprobación en el servidor
+####RBAC organiza los permisos, pero el usuario sigue debiendo autenticarse y el servidor sigue comprobando el rol.
+}
+
+::t4-s5-22::[markdown]Marque las alternativas vigentes para proteger claves y tokens en Android\:{
+~%50%Generar y guardar la clave en el Android Keystore
+~%50%Usar la librería Tink de Google
+~%-100%Guardarlos en claro en SharedPreferences
+~%-100%Guardarlos en claro en DataStore
+~%-100%Usar EncryptedSharedPreferences, que es la solución recomendada actual
+####Con el Android Keystore (respaldado por hardware) la clave privada no se puede extraer. EncryptedSharedPreferences está obsoleta desde 2025.
+}
+
+::t4-s5-23::[markdown]Marque las afirmaciones correctas sobre los comandos `keytool` del apartado\:{
+~%33.33333%`-genkeypair` crea el par de claves y el certificado autofirmado en el keystore
+~%33.33333%`-exportcert` extrae solo el certificado (la parte pública)
+~%33.33333%`-importcert` añade ese certificado al truststore del cliente
+~%-100%`-exportcert` extrae también la clave privada para el cliente
+~%-100%`-importcert` hace que el servidor deje de necesitar su keystore
+####El flujo es\: generar en el servidor, exportar solo el certificado e importarlo en el truststore del cliente.
+}
+
+::t4-s5-24::[markdown]Nombre del sucesor de SSL que se utiliza hoy en día (siglas)\:{
+=TLS
+####Se admiten TLS 1.2 y TLS 1.3.
+}
+
+::t4-s5-25::[markdown]Herramienta del JDK que se usa para generar el keystore de prueba y exportar/importar certificados (una palabra)\:{
+=keytool
+####Con -genkeypair, -exportcert e -importcert.
+}
+
+::t4-s5-26::[markdown]Excepción (nombre de la clase) que lanza `startHandshake()` cuando el cliente no confía en el certificado del servidor\:{
+=SSLHandshakeException
+=javax.net.ssl.SSLHandshakeException
+####Es lo que debe ocurrir\: un cliente no debe conectarse a un servidor que no puede verificar. Verificado ejecutándolo.
+}
+
+::t4-s5-27::[markdown]Formato de almacén de claves recomendado y predeterminado desde Java 9 (extensión .p12), que sustituye a JKS\:{
+=PKCS12
+=PKCS 12
+=P12
+####Es el que se usa en `-storetype PKCS12`.
+}
+
+::t4-s5-28::[markdown]Si el certificado del servidor lo firma una CA oficial (como el de Google), el cliente Java confía en él automáticamente, sin truststore propio.{T
+####Java incluye de serie una lista de autoridades de confianza, igual que un navegador. Solo el certificado autofirmado exige configurar el truststore.
+}
+
+::t4-s5-29::[markdown]Con un `SSLSocket` ya creado, se lee y se escribe con los mismos flujos (`getInputStream`/`getOutputStream`) que con un `Socket` normal.{T
+####Solo cambia la forma de crear el socket; el cifrado es transparente. Por eso lo aprendido sobre servidores concurrentes se aplica igual.
+}
+
+::t4-s5-30::[markdown]Un cliente limitado a TLS 1.3 puede conectarse a un servidor que solo admite TLS 1.2.{F
+####Sin protocolo común el handshake falla con protocol_version. Verificado ejecutándolo.
+}

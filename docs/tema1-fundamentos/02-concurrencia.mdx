@@ -3,6 +3,8 @@ sidebar_position: 2
 title: Introducción a la Programación Concurrente y Paralela
 ---
 
+import Quiz from '@site/src/components/Quiz';
+
 # Introducción a la Programación Concurrente y Paralela
 
 La programación concurrente hace referencia a la capacidad de un sistema para gestionar múltiples tareas que progresan durante el mismo periodo de tiempo, aprovechando al máximo los recursos disponibles. Esto se logra mediante el *interleaving* (intercalado) de tareas, donde el sistema alterna entre diferentes tareas en ejecución, dando la impresión de que se están ejecutando al mismo tiempo. 
@@ -116,4 +118,8 @@ La programación distribuida, por su parte, también tiene sus propias ventajas 
 
 2. **Desventajas**:
    - **Latencia**: La comunicación entre nodos puede introducir latencia, lo que puede afectar el rendimiento. Enviar un dato por la red es muchísimo más lento que leerlo de la memoria.
-   - **Complejidad de gestión**: La gestión de un sistema distribuido puede ser más compleja que la de un sistema centralizado, especialmente en lo que respecta a la sincronización y la coherencia de datos. Por ejemplo, si actualizas tu perfil y el cambio tarda en llegar a otro servidor, durante un momento dos usuarios pueden ver datos distintos.  
+   - **Complejidad de gestión**: La gestión de un sistema distribuido puede ser más compleja que la de un sistema centralizado, especialmente en lo que respecta a la sincronización y la coherencia de datos. Por ejemplo, si actualizas tu perfil y el cambio tarda en llegar a otro servidor, durante un momento dos usuarios pueden ver datos distintos.
+
+## Test de autoevaluación
+
+<Quiz bank="t1-s2-concurrencia" count={10} />

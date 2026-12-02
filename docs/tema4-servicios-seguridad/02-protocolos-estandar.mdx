@@ -4,6 +4,7 @@ title: Protocolos Estándar
 ---
 
 import Ejercicio03 from './_ejercicios/ejercicio-03.mdx';
+import Quiz from '@site/src/components/Quiz';
 
 # Implementación de Protocolos Estándar y Servicios
 
@@ -367,3 +368,7 @@ Al desarrollar un servicio, debemos definir claramente:
 3.  **Estados:** ¿Es una comunicación *stateless* (como HTTP) o con estado (como FTP)? Sin estado, cualquier servidor puede atender cualquier petición, lo cual facilita crecer, pero cada petición debe incluir todo lo necesario. Con estado, los mensajes pueden ser más cortos, pero el servidor debe recordar a cada cliente.
 
 En el siguiente apartado veremos cómo gestionar la concurrencia para que estos servicios puedan atender a miles de usuarios.
+
+## Test de autoevaluación
+
+<Quiz bank="t4-s2-protocolos" count={10} />

@@ -1,0 +1,375 @@
+::t2-s6-01::[markdown]¿Qué diferencia hay entre `Thread.sleep(1000)` y `delay(1000)` dentro de una corrutina?{
+=`delay` suspende la corrutina y libera el hilo; `Thread.sleep` bloquea el hilo
+~`delay` bloquea el hilo y `Thread.sleep` suspende la corrutina
+~Ambos bloquean el hilo, pero `delay` espera menos tiempo
+~Ambos suspenden la corrutina, pero `delay` no se puede cancelar
+####Suspender es dejar el pedido apuntado e irse a atender otras mesas; bloquear es quedarse junto a la cocina sin hacer nada.
+}
+
+::t2-s6-02::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \= runBlocking \{
+    launch \{ println("A") \}
+    println("B")
+\}
+```{
+=B y después A
+~A y después B
+~Solo B\: la corrutina no llega a ejecutarse
+~Solo A\: runBlocking espera y descarta B
+####`launch` no espera\: la ejecución continúa de inmediato en la línea siguiente, y la corrutina hija se ejecuta cuando el hilo queda libre (al terminar el bloque, runBlocking la espera).
+}
+
+::t2-s6-03::[markdown]¿En qué orden se imprimen las tres líneas?
+```kotlin
+fun main() \= runBlocking \{
+    launch \{
+        delay(1000)
+        println("Corrutina 1")
+    \}
+    launch \{
+        delay(500)
+        println("Corrutina 2")
+    \}
+    println("Hilo principal")
+    delay(1500)
+\}
+```{
+=Hilo principal, Corrutina 2, Corrutina 1
+~Corrutina 1, Corrutina 2, Hilo principal
+~Hilo principal, Corrutina 1, Corrutina 2
+~Corrutina 2, Corrutina 1, Hilo principal
+####Los `launch` no bloquean, así que "Hilo principal" sale primero; después, por tiempos, la de 500 ms y por último la de 1000 ms.
+}
+
+::t2-s6-04::[markdown]¿Qué imprime la última línea de este programa?
+```kotlin
+suspend fun loadData()\: String \= withContext(Dispatchers.IO) \{
+    delay(100)
+    "Datos cargados"
+\}
+fun main() \= runBlocking \{
+    val datos \= loadData()
+    val hilo \= Thread.currentThread().name
+    println(datos + " en " + hilo)
+\}
+```{
+=Datos cargados en main
+~Datos cargados en DefaultDispatcher-worker-1
+~Datos cargados en Dispatchers.IO
+~No compila\: withContext no puede devolver un valor
+####`withContext` ejecuta el bloque en otro dispatcher y vuelve al original con el resultado; tras la llamada seguimos en el hilo de runBlocking, "main".
+}
+
+::t2-s6-05::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \= runBlocking \{
+    val scope \= CoroutineScope(Dispatchers.Default + Job())
+    scope.launch \{
+        println("Trabajando...")
+        delay(1000)
+        println("Trabajo completado")
+    \}
+    delay(500)
+    scope.cancel()
+    delay(1000)
+\}
+```{
+=Solo "Trabajando..."
+~"Trabajando..." y "Trabajo completado"
+~Nada\: runBlocking cancela el scope antes de empezar
+~Lanza una CancellationException que termina el programa
+####A los 500 ms se cancela el scope y con él su corrutina, que estaba suspendida en el delay; nunca llega a "Trabajo completado".
+}
+
+::t2-s6-06::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+fun main() \= runBlocking \{
+    try \{
+        launch \{
+            delay(100)
+            throw RuntimeException("boom")
+        \}
+        println("lanzada")
+    \} catch (e\: Exception) \{
+        println("capturada")
+    \}
+    delay(500)
+    println("fin")
+\}
+```{
+=Imprime "lanzada" y el programa termina con la excepción, sin entrar en el catch
+~Imprime "lanzada", "capturada" y "fin"
+~Imprime "lanzada" y "fin", la excepción se ignora
+~Imprime "capturada" y "fin"
+####`launch` termina de inmediato y la excepción se produce más tarde, en otra corrutina; un try-catch alrededor del launch no la captura. Debe estar dentro de la corrutina.
+}
+
+::t2-s6-07::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \= runBlocking \{
+    val handler \= CoroutineExceptionHandler \{ _, e ->
+        println("Excepción capturada\: " + e.message)
+    \}
+    supervisorScope \{
+        launch \{ delay(100); println("Hija 1 completada") \}
+        launch(handler) \{ delay(50); throw RuntimeException("Hija 2 falla") \}
+        launch \{ delay(150); println("Hija 3 completada") \}
+    \}
+    println("Todas las hijas han terminado")
+\}
+```{
+=Excepción capturada\: Hija 2 falla, Hija 1 completada, Hija 3 completada, Todas las hijas han terminado
+~Excepción capturada\: Hija 2 falla, Todas las hijas han terminado
+~Hija 1 completada, Excepción capturada\: Hija 2 falla, Hija 3 completada, Todas las hijas han terminado
+~Hija 1 completada, Hija 3 completada, Todas las hijas han terminado
+####Con `supervisorScope` el fallo de una hija no cancela a las hermanas. La hija 2 falla a los 50 ms, la 1 termina a los 100 y la 3 a los 150.
+}
+
+::t2-s6-08::[markdown]Se cambia `supervisorScope` por `coroutineScope` y se envuelve en un try-catch. ¿Qué imprime?
+```kotlin
+fun main() \= runBlocking \{
+    try \{
+        coroutineScope \{
+            launch \{ delay(100); println("Hija 1 completada") \}
+            launch \{ delay(50); throw RuntimeException("Hija 2 falla") \}
+            launch \{ delay(150); println("Hija 3 completada") \}
+        \}
+    \} catch (e\: Exception) \{
+        println("capturada\: " + e.message)
+    \}
+    println("fin")
+\}
+```{
+=capturada\: Hija 2 falla y después fin
+~Hija 1 completada, capturada\: Hija 2 falla, Hija 3 completada, fin
+~Hija 1 completada, Hija 3 completada, capturada\: Hija 2 falla, fin
+~capturada\: Hija 2 falla, Hija 1 completada, Hija 3 completada, fin
+####En un `coroutineScope` normal, el fallo de una hija cancela a las demás y la excepción se propaga hacia arriba, donde sí se puede capturar alrededor del scope.
+}
+
+::t2-s6-09::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \= runBlocking \{
+    val ch \= Channel<Int>(4)
+    launch \{
+        repeat(10) \{ i ->
+            println("Enviando " + i)
+            ch.send(i)
+        \}
+        ch.close()
+    \}
+    delay(500)
+    println("-- consumidor")
+    for (v in ch) \{ println("Recibido " + v); if (v \=\= 1) break \}
+    coroutineContext.cancelChildren()
+\}
+```{
+=Cinco líneas "Enviando" (0 a 4) antes de "-- consumidor"
+~Cuatro líneas "Enviando" (0 a 3) antes de "-- consumidor"
+~Diez líneas "Enviando" antes de "-- consumidor"
+~Ninguna\: el productor espera a que haya consumidor
+####Los envíos 0 a 3 caben en el buffer; del 4 se imprime "Enviando 4" y `send` se suspende porque el buffer está lleno. Al recibir, se libera hueco y sigue.
+}
+
+::t2-s6-10::[markdown]¿Qué imprime este programa?
+```kotlin
+fun simpleFlow()\: Flow<Int> \= flow \{
+    println("Flow iniciado")
+    for (i in 1..3) \{
+        delay(100)
+        emit(i)
+    \}
+\}
+fun main() \= runBlocking \{
+    println("Llamando")
+    val f \= simpleFlow()
+    println("Colectando")
+    f.collect \{ println("Recibido " + it) \}
+\}
+```{
+=Llamando, Colectando, Flow iniciado, Recibido 1, Recibido 2, Recibido 3
+~Llamando, Flow iniciado, Colectando, Recibido 1, Recibido 2, Recibido 3
+~Flow iniciado, Llamando, Colectando, Recibido 1, Recibido 2, Recibido 3
+~Llamando, Colectando, Recibido 1, Recibido 2, Recibido 3
+####Un Flow es "frío"\: el bloque no se ejecuta hasta que alguien llama a `collect`.
+}
+
+::t2-s6-11::[markdown]Se recoge dos veces el mismo flow. ¿Cuántas veces se imprime "Flow iniciado"?
+```kotlin
+fun simpleFlow()\: Flow<Int> \= flow \{
+    println("Flow iniciado")
+    emit(1)
+\}
+fun main() \= runBlocking \{
+    val f \= simpleFlow()
+    f.collect \{ \}
+    f.collect \{ \}
+\}
+```{
+=Dos veces
+~Una vez, porque el flow se guarda tras la primera recogida
+~Ninguna\: sin operadores el flow no se ejecuta
+~Una vez por cada valor emitido, pero solo en la primera recogida
+####Cada `collect` ejecuta el código del flow desde el principio, como cada persona que sigue una receta prepara su propio plato.
+}
+
+::t2-s6-12::[markdown]Un observador empieza a recoger después de la primera emisión. ¿Qué imprime?
+```kotlin
+class EventBus \{
+    private val _events \= MutableSharedFlow<String>()
+    val events \= _events.asSharedFlow()
+    suspend fun post(e\: String) \{ _events.emit(e) \}
+\}
+fun main() \= runBlocking \{
+    val bus \= EventBus()
+    bus.post("A")
+    launch \{ bus.events.collect \{ println("tarde\: " + it) \} \}
+    delay(100)
+    bus.post("B")
+    delay(100)
+    coroutineContext.cancelChildren()
+\}
+```{
+=tarde\: B
+~tarde\: A y tarde\: B
+~tarde\: A
+~Nada\: SharedFlow no emite sin StateFlow
+####Un SharedFlow (con configuración por defecto) solo entrega a cada observador los eventos que se producen a partir de que empieza a observar\: como una emisora de radio.
+}
+
+::t2-s6-13::[markdown]Una función `suspend` llama a `Thread.sleep(500)` en vez de a `delay(500)`. ¿Qué pasa?{
+=Bloquea el hilo igualmente\: marcarla `suspend` no basta, debe llamar a funciones que suspendan
+~Se suspende igual, porque la función es `suspend`
+~No compila, porque `suspend` prohíbe Thread.sleep
+~La corrutina se cancela automáticamente a los 500 ms
+####La palabra `suspend` no hace que una función deje de bloquear; lo hacen las funciones de suspensión que llame dentro, como `delay()`.
+}
+
+::t2-s6-14::[markdown]Lanzas muchas lecturas de fichero bloqueantes con `Dispatchers.Default`. ¿Cuál es el problema?{
+=Ocupan todos los hilos del pool (tantos como núcleos) y dejan sin CPU a las corrutinas que calculan
+~Default no admite funciones suspend
+~Los ficheros solo se pueden leer desde el hilo Main
+~No hay ningún problema\: todos los dispatchers son equivalentes
+####Para operaciones bloqueantes está `Dispatchers.IO`, con un grupo más grande de hilos, que se pueden tener porque pasan el tiempo parados.
+}
+
+::t2-s6-15::[markdown]¿En qué se diferencia `withContext` de `launch` o `async`?{
+=No crea una tarea concurrente\: quien llama espera a que el bloque termine y recibe su resultado
+~Crea una corrutina nueva y devuelve un Job sin esperar
+~Solo se puede usar con Dispatchers.Main
+~Devuelve un Deferred que hay que esperar con await()
+####Se usa para cambiar de dispatcher dentro de una función, como `loadData()`, que se puede llamar sin preocupaciones desde cualquier sitio.
+}
+
+::t2-s6-16::[markdown]Una corrutina ejecuta `while (true) \{ i++ \}` sin llamar a ninguna función de suspensión ni mirar `isActive`. ¿Qué ocurre al llamar a `job.cancel()`?{
+=Nunca se entera\: la cancelación es cooperativa y sigue ejecutándose
+~Se detiene de inmediato, como al llamar a Thread.stop()
+~Se detiene al terminar la iteración en curso
+~Lanza una IllegalStateException en quien llamó a cancel()
+####`cancel()` es una petición. La corrutina colabora comprobándola en sus puntos de suspensión o con `isActive`.
+}
+
+::t2-s6-17::[markdown]¿Para qué sirve un `CoroutineExceptionHandler`?{
+=Para registrar o avisar de excepciones que nadie ha capturado, no para recuperarse de ellas
+~Para reintentar automáticamente la corrutina que falló
+~Para capturar excepciones lanzadas fuera de cualquier corrutina
+~Para evitar que la excepción cancele a las corrutinas hermanas
+####Cuando se ejecuta, la corrutina ya ha terminado. Para recuperarse se usa try-catch; para que el fallo no cancele a las hermanas, `SupervisorJob`/`supervisorScope`.
+}
+
+::t2-s6-18::[markdown]¿Por qué se usa `Mutex` y no `synchronized` en una sección crítica con funciones de suspensión?{
+=`Mutex` suspende la corrutina en lugar de bloquear el hilo, y una corrutina puede reanudarse en otro hilo
+~`synchronized` no existe en Kotlin
+~`Mutex` es más rápido porque no necesita esperar
+~`synchronized` solo funciona con Dispatchers.Main
+####Los locks de hilo pertenecen al hilo; la corrutina podría continuar en uno distinto. Con `Mutex.withLock`, el hilo queda libre mientras se espera.
+}
+
+::t2-s6-19::[markdown]Una descarga debe ir informando del porcentaje completado. ¿Qué tipo de retorno encaja mejor?{
+=`Flow<DownloadProgress>`, porque emite una secuencia de valores a lo largo del tiempo
+~Una función `suspend` que devuelve un `DownloadProgress`
+~`Deferred<DownloadProgress>`, porque se obtiene un único valor
+~`Job`, porque solo interesa saber si ha terminado
+####Una función suspend devuelve un solo valor; para varios valores según llegan (progreso, resultados de búsqueda, sensores) se usa un Flow.
+}
+
+::t2-s6-20::[markdown]Una pantalla debe mostrar siempre el dato actual aunque se abra más tarde. ¿Qué se debe usar?{
+=`StateFlow`, porque siempre tiene un valor actual que recibe quien empieza a observar
+~`SharedFlow` con la configuración por defecto, porque reenvía todo lo emitido
+~Un `Flow` normal, porque guarda el último valor
+~Un `Channel`, porque entrega el valor a todos los observadores
+####StateFlow representa un estado; SharedFlow representa eventos que solo reciben quienes están observando en ese momento.
+}
+
+::t2-s6-21::[markdown]Marca lo que SUSPENDE la corrutina sin bloquear el hilo\:{
+~%25%`delay(1000)`
+~%25%`mutex.withLock \{ ... \}` si el mutex está ocupado
+~%25%`channel.send(x)` en un canal lleno
+~%25%`deferred.await()`
+~%-100%`Thread.sleep(1000)`
+~%-100%`synchronized(lock) \{ ... \}`
+####Thread.sleep y synchronized bloquean el hilo; las funciones de kotlinx.coroutines suspenden la corrutina y dejan el hilo libre.
+}
+
+::t2-s6-22::[markdown]Marca las garantías de la concurrencia estructurada\:{
+~%33.33333%Un padre espera a que terminen todas sus hijas
+~%33.33333%Si se cancela el padre, se cancelan todas sus hijas
+~%33.33333%Si una hija falla, el error se propaga al padre (salvo SupervisorJob)
+~%-100%Las hijas siguen ejecutándose aunque el padre se cancele
+~%-100%Si una hija falla, solo se cancela esa hija en cualquier caso
+####Las corrutinas forman un árbol, como un jefe de proyecto y su equipo.
+}
+
+::t2-s6-23::[markdown]Marca las afirmaciones correctas sobre los builders de corrutinas\:{
+~%25%`launch` devuelve un `Job`
+~%25%`async` devuelve un `Deferred`
+~%25%`runBlocking` bloquea el hilo actual hasta que termina
+~%25%`await()` suspende hasta que el valor esté listo
+~%-100%`launch` devuelve el resultado del bloque
+~%-100%`async` bloquea el hilo hasta terminar
+####`launch` es "dispara y olvídate"; `async` devuelve la promesa de un valor futuro.
+}
+
+::t2-s6-24::[markdown]Marca las asociaciones correctas entre dispatcher y uso\:{
+~%33.33333%`Default`\: cálculos intensivos de CPU
+~%33.33333%`IO`\: ficheros, red o base de datos
+~%33.33333%`Main`\: actualizar la interfaz (solo en aplicaciones con UI)
+~%-100%`Unconfined`\: el recomendado para el código normal
+~%-100%`Main`\: leer ficheros grandes
+####`Unconfined` es para casos muy específicos y no se suele usar en código normal.
+}
+
+::t2-s6-25::[markdown]Marca las formas de crear un Flow que aparecen en el temario\:{
+~%33.33333%`flowOf(1, 2, 3)`
+~%33.33333%`listOf("a", "b").asFlow()`
+~%33.33333%`flow \{ emit("Inicio") \}`
+~%-100%`Flow.of(1, 2, 3)`
+~%-100%`launch \{ emit(1) \}`
+####Para valores conocidos, `flowOf`; para convertir una colección, `asFlow`; para valores generados con código que puede suspenderse, `flow \{ ... \}`.
+}
+
+::t2-s6-26::[markdown]Palabra clave de Kotlin que marca una función que puede suspenderse\:{
+=suspend
+####Solo puede llamarse desde otra función suspend o desde una corrutina.
+}
+
+::t2-s6-27::[markdown]Método de `Deferred` que suspende la corrutina hasta tener el valor (nombre sin paréntesis)\:{
+=await
+=await()
+####`async` devuelve el Deferred al instante; `await()` espera el valor.
+}
+
+::t2-s6-28::[markdown]Builder de corrutinas que bloquea el hilo actual y se usa como puente entre el código normal y las corrutinas, p. ej. en `main`\:{
+=runBlocking
+=run blocking
+####No se debe usar dentro de otras corrutinas ni en el hilo de una interfaz de usuario.
+}
+
+::t2-s6-29::[markdown]Dos corrutinas lanzadas en `runBlocking`, cada una con `delay(1000)`, hacen que el programa tarde unos 2 segundos.{F
+####Mientras una espera en `delay`, el hilo queda libre para la otra\: tardan alrededor de 1 segundo.
+}
+
+::t2-s6-30::[markdown]`cancel()` detiene la corrutina inmediatamente aunque esta nunca compruebe la cancelación.{F
+####La cancelación es cooperativa, como la interrupción de hilos\: es una petición, no una orden.
+}

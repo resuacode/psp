@@ -1,0 +1,325 @@
+::t2-s7-01::[markdown]Una app Android hace una petición de red larga en el hilo principal. ¿Qué consecuencia tiene?{
+=La interfaz se congela y puede aparecer el "Application Not Responding" (ANR)
+~La petición falla siempre con una excepción de red
+~La petición se cancela a los 16 ms
+~La app se cierra y Android la reinicia sin avisar
+####El hilo principal gestiona toda la interacción con la UI; si se bloquea, la aplicación deja de responder.
+}
+
+::t2-s7-02::[markdown]¿De dónde sale la regla de no bloquear el hilo principal más de unos 16 ms?{
+=Para mostrar 60 imágenes por segundo, cada una debe prepararse en unos 16 ms
+~De que Android cancela cualquier corrutina que tarde más de 16 ms
+~De que Room solo permite consultas de 16 ms
+~De que Dispatchers.Main solo admite 16 corrutinas a la vez
+####Si se tarda más, el usuario empieza a notar tirones en la interfaz.
+}
+
+::t2-s7-03::[markdown]¿Por qué el `ViewModel` es el lugar ideal para lanzar las peticiones de datos?{
+=Sobrevive a los cambios de configuración, como girar el móvil, y se destruye al abandonar la pantalla
+~Porque es el único sitio donde se pueden usar corrutinas
+~Porque se destruye y se vuelve a crear en cada giro, repitiendo la petición
+~Porque sus corrutinas nunca se cancelan
+####Si la petición se hiciera desde la propia pantalla, cada giro la cancelaría y habría que repetirla.
+}
+
+::t2-s7-04::[markdown]`viewModelScope` se ejecuta en el hilo principal. ¿Por qué en `loadUsers()` no aparece `Dispatchers.IO` y la app no se congela?{
+=`repository.getUsers()` es `suspend`\: el hilo principal queda libre mientras espera, y Retrofit/Room trabajan fuera de él
+~Porque `viewModelScope` usa por defecto `Dispatchers.IO`
+~Porque `launch` siempre crea un hilo nuevo
+~Porque el hilo principal no puede congelarse con funciones `suspend`, aunque estas llamen a `Thread.sleep`
+####Suspender no bloquea el hilo. Las librerías como Retrofit y Room se encargan de hacer su trabajo en segundo plano.
+}
+
+::t2-s7-05::[markdown]Una pantalla recibe un `userId` y usa `LaunchedEffect(userId) \{ ... \}`. ¿Qué ocurre cuando `userId` cambia?{
+=Se cancela la corrutina en curso y se lanza otra con el nuevo valor
+~La corrutina en curso continúa y se lanza otra en paralelo
+~No ocurre nada\: el bloque solo se ejecuta una vez
+~La aplicación lanza una excepción por reutilizar la clave
+####El parámetro key indica cuándo reiniciar la tarea. Con una constante como `Unit` se ejecuta solo una vez al entrar en la composición.
+}
+
+::t2-s7-06::[markdown]¿Por qué se usa `rememberCoroutineScope` para lanzar una búsqueda al escribir en un campo de texto, y no `LaunchedEffect`?{
+=Los manejadores de eventos como `onValueChange` no son funciones `suspend`\: necesitamos un scope desde el que lanzar la corrutina
+~Porque `LaunchedEffect` no admite `delay`
+~Porque `rememberCoroutineScope` no se cancela nunca
+~Porque `LaunchedEffect` solo se puede usar en el ViewModel
+####`LaunchedEffect` es para tareas que dependen de lo que se muestra; `rememberCoroutineScope` para acciones del usuario. El scope se cancela al salir el composable de la composición.
+}
+
+::t2-s7-07::[markdown]¿Por qué se recomienda `collectAsStateWithLifecycle()` frente a `collectAsState()` en Android?{
+=Deja de recolectar cuando la app pasa a segundo plano y así no se malgastan recursos
+~Porque convierte el StateFlow en un SharedFlow
+~Porque recolecta en `Dispatchers.IO` en lugar de en `Main`
+~Porque guarda los valores en una base de datos
+####Respeta el ciclo de vida\: se pausa cuando la app va a segundo plano.
+}
+
+::t2-s7-08::[markdown]Quieres mostrar un snackbar "Guardado correctamente" una sola vez, sin que reaparezca al girar el móvil. ¿Qué se usa?{
+=Un `Channel` expuesto con `receiveAsFlow()`, para eventos de un solo uso
+~Un campo `message` en el `StateFlow` de la pantalla
+~Un `StateFlow` con el último mensaje, que se vuelve a leer al girar
+~Una variable global modificada desde el ViewModel
+####Un StateFlow entrega siempre su valor actual a quien empieza a observar, así que el mensaje volvería a mostrarse. Con un Channel cada mensaje se entrega una sola vez.
+}
+
+::t2-s7-09::[markdown]Sincronizar los datos cada cierto tiempo, aunque el usuario cierre la aplicación, ¿con qué herramienta debe hacerse?{
+=WorkManager, con un `CoroutineWorker`
+~`viewModelScope.launch`
+~`rememberCoroutineScope`
+~`LaunchedEffect(Unit)`
+####Las corrutinas de `viewModelScope` se cancelan al abandonar la pantalla y desaparecen si se cierra la app; WorkManager las ejecuta y reintenta el sistema.
+}
+
+::t2-s7-10::[markdown]En un DAO de Room, ¿cómo se declara una consulta cuyo resultado se quiere observar, de modo que la pantalla se actualice sola al añadir una tarea?{
+=Como función normal (no `suspend`) que devuelve `Flow<List<TaskEntity>>`
+~Como `suspend fun` que devuelve `List<TaskEntity>`
+~Como `suspend fun` que devuelve `Flow<List<TaskEntity>>`
+~Como función normal que devuelve `Job`
+####Las operaciones puntuales (insertar, borrar) son `suspend`; las consultas observables devuelven un Flow que emite de nuevo cada vez que cambia la tabla.
+}
+
+::t2-s7-11::[markdown]En un `CoroutineWorker`, ¿qué indica devolver `Result.retry()`?{
+=Que hay que volver a intentar el trabajo más tarde, adecuado para un fallo temporal de red
+~Que el trabajo ha terminado correctamente
+~Que el trabajo ha fallado y no debe repetirse
+~Que el worker debe ejecutarse en el hilo principal
+####El sistema se encarga de reintentarlo en caso de fallo.
+}
+
+::t2-s7-12::[markdown]El usuario escribe "k", "ko" y "kot" con 50 ms entre pulsaciones y luego deja de escribir. ¿Qué imprime?
+```kotlin
+@OptIn(FlowPreview\:\:class)
+fun main() \= runBlocking \{
+    val query \= MutableStateFlow("")
+    val job \= launch \{
+        query.debounce(300)
+            .distinctUntilChanged()
+            .collect \{ println("busca '" + it + "'") \}
+    \}
+    delay(50); query.value \= "k"
+    delay(50); query.value \= "ko"
+    delay(50); query.value \= "kot"
+    delay(600)
+    job.cancel()
+\}
+```{
+=Una sola línea\: busca 'kot'
+~Tres líneas\: busca 'k', busca 'ko' y busca 'kot'
+~Dos líneas\: busca '' y busca 'kot'
+~Ninguna\: debounce no deja pasar ningún valor de un StateFlow
+####`debounce(300)` solo deja pasar un valor si no llega otro en 300 ms; las pulsaciones llegan cada 50 ms, así que solo sobrevive la última.
+}
+
+::t2-s7-13::[markdown]Sin la línea `searchJob?.cancel()`, ¿cuántas búsquedas se imprimen? Se escribe "k", "ko" y "kot" con 100 ms entre pulsaciones.
+```kotlin
+fun main() \= runBlocking \{
+    val trabajos \= ArrayList<Job>()
+    fun escribe(s\: String) \{
+        trabajos +\= launch \{
+            delay(300)
+            println("busca " + s)
+        \}
+    \}
+    escribe("k"); delay(100)
+    escribe("ko"); delay(100)
+    escribe("kot"); delay(600)
+\}
+```{
+=Tres\: el `delay` solo retrasa las búsquedas, no las evita
+~Una\: la última, porque delay descarta las anteriores
+~Ninguna\: delay(300) bloquea el hilo
+~Dos\: la primera y la última
+####Cada pulsación lanza su propia corrutina. Sin cancelar la anterior, todas terminan su `delay` y buscan. Con `cancel()`, solo llega a buscar la última.
+}
+
+::t2-s7-14::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \= runBlocking \{
+    val estado \= MutableStateFlow(0)
+    withContext(Dispatchers.Default) \{
+        repeat(100) \{
+            launch \{ repeat(1000) \{ estado.update \{ it + 1 \} \} \}
+        \}
+    \}
+    println(estado.value)
+\}
+```{
+=100000
+~Un valor menor que 100000 que cambia en cada ejecución
+~1000
+~0, porque StateFlow no se puede modificar desde otros hilos
+####`update \{ it.copy(...) \}` realiza la lectura y la escritura de forma atómica. Con `value \= value + 1` (dos pasos) se podrían perder actualizaciones al concurrir varias corrutinas.
+}
+
+::t2-s7-15::[markdown]Un `Channel` emite "Guardado" una vez, y se recoge dos veces como Flow. ¿Qué imprime?
+```kotlin
+fun main() \= runBlocking \{
+    val ch \= Channel<String>()
+    launch \{ ch.send("Guardado") \}
+    val eventos \= ch.receiveAsFlow()
+    println(eventos.first())
+    println(withTimeoutOrNull(200) \{ eventos.first() \})
+\}
+```{
+=Guardado y después null
+~Guardado y después Guardado
+~Solo Guardado; la segunda línea lanza una excepción
+~null y después Guardado
+####Cada mensaje de un Channel se entrega una sola vez\: la segunda recogida no recibe nada y `withTimeoutOrNull` devuelve null. Con un StateFlow se repetiría.
+}
+
+::t2-s7-16::[markdown]Se llama a `load(true)`, con un repositorio que falla. ¿Qué imprime la última línea?
+```kotlin
+data class UiState(
+    val users\: List<String> \= emptyList(),
+    val isLoading\: Boolean \= false,
+    val error\: String? \= null
+)
+class Repo(val falla\: Boolean) \{
+    suspend fun getUsers()\: List<String> \{
+        delay(50)
+        if (falla) throw RuntimeException("Sin red")
+        return listOf("Ana", "Luis")
+    \}
+\}
+suspend fun load(falla\: Boolean)\: UiState \{
+    var st \= UiState(isLoading \= true)
+    try \{
+        st \= UiState(users \= Repo(falla).getUsers(), isLoading \= false)
+    \} catch (e\: Exception) \{
+        st \= st.copy(isLoading \= false, error \= e.message ?\: "Error desconocido")
+    \}
+    return st
+\}
+fun main() \= runBlocking \{
+    println(load(false))
+    println(load(true))
+\}
+```{
+=UiState(users\=[], isLoading\=false, error\=Sin red)
+~UiState(users\=[], isLoading\=true, error\=Sin red)
+~UiState(users\=[], isLoading\=false, error\=null)
+~UiState(users\=[Ana, Luis], isLoading\=false, error\=Sin red)
+####Es la misma idea que `loadUsers()` del ViewModel\: el try-catch guarda el error en el estado, de modo que la interfaz lo muestra como cualquier otro dato y la aplicación no se cierra.
+}
+
+::t2-s7-17::[markdown]Un scope con `SupervisorJob` lanza dos tareas y la primera falla. ¿Qué imprime?
+```kotlin
+fun main() \= runBlocking \{
+    val handler \= CoroutineExceptionHandler \{ _, e ->
+        println("err " + e.message)
+    \}
+    val scope \= CoroutineScope(SupervisorJob() + Dispatchers.Default + handler)
+    scope.launch \{ throw RuntimeException("falla A") \}
+    val b \= scope.launch \{ delay(200); println("B termina") \}
+    b.join()
+    println(b.isCancelled)
+\}
+```{
+=err falla A, B termina, false
+~err falla A, true
+~B termina, false
+~err falla A, B termina, true
+####Es lo que hace `viewModelScope`\: con `SupervisorJob`, el fallo de una tarea no cancela a las demás. Con un `Job` normal, B se cancelaría (isCancelled \= true).
+}
+
+::t2-s7-18::[markdown]En un `when` sobre una `sealed class` falta la rama de `Delete`. ¿Qué ocurre al compilar?
+```kotlin
+sealed class TaskEvent \{
+    data object Load \: TaskEvent()
+    data class Delete(val id\: Int) \: TaskEvent()
+\}
+fun onEvent(event\: TaskEvent) \{
+    when (event) \{
+        is TaskEvent.Load -> println("load")
+    \}
+\}
+```{
+=Error de compilación\: el `when` debe ser exhaustivo
+~Compila y lanza una excepción en ejecución si llega un Delete
+~Compila con una advertencia y no hace nada con Delete
+~Compila, porque un `when` usado como sentencia no necesita ser exhaustivo
+####Con una `sealed class`, el `when` obliga a tratar todos los casos; por eso se usa para los eventos de la pantalla.
+}
+
+::t2-s7-19::[markdown]Marca las ventajas de usar corrutinas en Android\:{
+~%25%No se bloquea el hilo principal
+~%25%Se cancelan automáticamente cuando el componente se destruye
+~%25%El try-catch funciona como en código síncrono
+~%25%Evitan los callbacks anidados
+~%-100%Permiten modificar la UI desde cualquier hilo
+~%-100%Eliminan la necesidad de un ViewModel
+####La interfaz solo se puede modificar desde el hilo principal; para eso se vuelve a `Dispatchers.Main`.
+}
+
+::t2-s7-20::[markdown]Marca las herramientas de Compose para trabajar con corrutinas\:{
+~%25%`LaunchedEffect`
+~%25%`rememberCoroutineScope`
+~%25%`produceState`
+~%25%`collectAsStateWithLifecycle`
+~%-100%`GlobalScope.launch` directamente en el cuerpo del composable
+~%-100%`runBlocking` en el cuerpo del composable
+####Una función composable se vuelve a ejecutar en cada recomposición\: lanzar corrutinas sin más en su cuerpo crearía una nueva cada vez.
+}
+
+::t2-s7-21::[markdown]Marca las afirmaciones correctas sobre las capas de la app de tareas\:{
+~%25%El API Service expone funciones `suspend`
+~%25%El Repository es lo único que conoce la API
+~%25%El ViewModel lanza las corrutinas con `viewModelScope`
+~%25%La UI observa el `StateFlow` y envía eventos
+~%-100%La UI llama directamente a Retrofit
+~%-100%El ViewModel conoce los detalles de Retrofit
+####La separación permite, por ejemplo, que la interfaz no sepa nada de la red y que, si se añade una base de datos local, solo cambie el repositorio.
+}
+
+::t2-s7-22::[markdown]Marca las buenas prácticas con corrutinas en Android\:{
+~%25%Usar `viewModelScope` para corrutinas ligadas al ViewModel
+~%25%Usar `lifecycleScope` para las ligadas a Activity o Fragment
+~%25%Usar `StateFlow` para el estado de la pantalla
+~%25%Usar `Channel` para eventos únicos como snackbars
+~%-100%Usar `GlobalScope` para que no se cancelen
+~%-100%Usar `LiveData` en lugar de `StateFlow` porque es lo recomendado con Compose
+####Hay que evitar `GlobalScope` y aprovechar la cancelación automática de los scopes estructurados.
+}
+
+::t2-s7-23::[markdown]Marca las asociaciones correctas entre dispatcher y tarea en Android\:{
+~%33.33333%`Main`\: mostrar los datos en la interfaz
+~%33.33333%`IO`\: red, base de datos o ficheros
+~%33.33333%`Default`\: cálculos intensivos de CPU
+~%-100%`Main`\: leer la base de datos
+~%-100%`IO`\: modificar la interfaz
+####El patrón habitual es obtener los datos en otro dispatcher y volver a `Main` con `withContext(Dispatchers.Main)` para mostrarlos.
+}
+
+::t2-s7-24::[markdown]Nombre del `CoroutineScope` vinculado al ciclo de vida del ViewModel (una palabra, sin paréntesis)\:{
+=viewModelScope
+####Sus corrutinas se cancelan automáticamente cuando el ViewModel se limpia (`onCleared()`).
+}
+
+::t2-s7-25::[markdown]¿Qué significa la sigla ANR, que aparece cuando se bloquea el hilo principal? (en inglés, tres palabras){
+=Application Not Responding
+=App Not Responding
+####La aplicación se congela y deja de responder a la interfaz.
+}
+
+::t2-s7-26::[markdown]Función composable que lanza una corrutina al entrar en la composición y la cancela al salir de ella (una palabra)\:{
+=LaunchedEffect
+####Con su parámetro `key` se decide cuándo reiniciar la tarea.
+}
+
+::t2-s7-27::[markdown]Operador de Flow que solo deja pasar un valor si no llega otro durante un tiempo, usado en los buscadores (una palabra)\:{
+=debounce
+####Se combina con `distinctUntilChanged()` para no repetir la búsqueda si el texto no ha cambiado.
+}
+
+::t2-s7-28::[markdown]Un `StateFlow` entrega su valor actual a quien empieza a observarlo.{T
+####Por eso es adecuado para el estado de la pantalla, pero no para eventos de un solo uso.
+}
+
+::t2-s7-29::[markdown]Para llamar a una interfaz de Retrofit con funciones `suspend` desde el ViewModel hay que cambiar a `Dispatchers.IO` manualmente.{F
+####Retrofit y Room hacen su trabajo fuera del hilo principal, por lo que se pueden llamar desde `viewModelScope` sin cambiar de dispatcher.
+}
+
+::t2-s7-30::[markdown]WorkManager permite que una tarea se complete incluso si la app se cierra.{T
+####El sistema se encarga de ejecutarla y, en caso de fallo, de reintentarla.
+}

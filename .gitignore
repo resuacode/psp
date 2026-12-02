@@ -22,3 +22,5 @@ yarn-error.log*
 # Cuestionarios
 cuestionarios/
 examenes/
+# Bancos de preguntas compilados (se generan en start/build)
+/static/quiz/

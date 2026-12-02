@@ -1,0 +1,397 @@
+::t2-s3-01::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    val t \= Thread \{ println(Thread.currentThread().name) \}
+    t.name \= "Tarea"
+    t.run()
+    t.start()
+    t.join()
+\}
+```{
+=main y después Tarea
+~Tarea y después Tarea
+~Tarea y después main
+~main y después main
+####`run()` ejecuta el código en el hilo actual, como una función normal (main). Solo `start()` crea un hilo nuevo, que es el que lleva el nombre "Tarea".
+}
+
+::t2-s3-02::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    val t \= Thread \{ println("hilo") \}
+    t.join()
+    println("fin")
+\}
+```{
+=Solo "fin"
+~"hilo" y después "fin"
+~"fin" y después "hilo"
+~Nada\: se queda esperando para siempre
+####Crear el objeto `Thread` no lanza nada\: el hilo solo se ejecuta con `start()`. `join()` sobre un hilo que no ha empezado no espera y no lo arranca.
+}
+
+::t2-s3-03::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    val a \= thread(name \= "A") \{ println("en $\{Thread.currentThread().name\}") \}
+    a.join()
+    val b \= thread(start \= false, name \= "B") \{ println("en $\{Thread.currentThread().name\}") \}
+    b.join()
+    println("fin")
+\}
+```{
+="en A" y después "fin"
+~"en A", "en B" y "fin"
+~Solo "fin"
+~"en B" y después "fin"
+####`thread(...)` inicia el hilo por defecto (`start \= true`), pero con `start \= false` hay que llamar a `start()` a mano, y aquí no se hace.
+}
+
+::t2-s3-04::[markdown]Estos hilos no tienen nombre asignado. ¿Qué imprime el programa?
+```kotlin
+fun main() \{
+    val a \= Thread \{ println(Thread.currentThread().name) \}
+    val b \= Thread \{ println(Thread.currentThread().name) \}
+    a.start()
+    a.join()
+    b.start()
+    b.join()
+\}
+```{
+=Thread-0 y después Thread-1
+~main y después main
+~Thread-1 y después Thread-0
+~Hilo-0 y después Hilo-1
+####Un hilo sin nombre explícito recibe uno por defecto, `Thread-N`, con N creciente. Por eso conviene ponerles nombre, para distinguirlos al depurar.
+}
+
+::t2-s3-05::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    thread(isDaemon \= true) \{
+        Thread.sleep(1000)
+        println("daemon termina")
+    \}
+    thread \{
+        Thread.sleep(200)
+        println("normal termina")
+    \}
+    println("main termina")
+\}
+```{
+="main termina" y "normal termina"; el hilo daemon nunca llega a imprimir
+~"main termina", "normal termina" y "daemon termina"
+~Solo "main termina"\: al terminar main acaba el programa
+~"main termina", "daemon termina" y "normal termina"
+####La JVM espera a los hilos normales, pero no a los daemon\: cuando el hilo normal acaba a los 200 ms, el programa termina y el daemon (que dormía 1000 ms) se corta.
+}
+
+::t2-s3-06::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    val t \= thread \{ Thread.sleep(3000) \}
+    t.join(300)
+    println(t.isAlive)
+    t.join()
+    println(t.isAlive)
+\}
+```{
+=true y después false
+~false y después false
+~false y después true
+~true y después true
+####`join(300)` agota el tiempo y devuelve sin más indicación mientras el hilo sigue vivo (`isAlive` es true). Tras el `join()` sin límite, el hilo ya ha terminado.
+}
+
+::t2-s3-07::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    val t \= thread \{
+        try \{
+            Thread.sleep(5000)
+            println("completo")
+        \} catch (e\: InterruptedException) \{
+            println("interrumpido")
+        \}
+        println("fin del hilo")
+    \}
+    Thread.sleep(200)
+    t.interrupt()
+    t.join()
+\}
+```{
+="interrumpido" y "fin del hilo"
+~"completo" y "fin del hilo"
+~Solo "interrumpido"\: el hilo se detiene al interrumpirlo
+~"interrumpido", "completo" y "fin del hilo"
+####`interrupt()` corta el `sleep()` lanzando `InterruptedException`. El `catch` la recoge y el hilo continúa con la línea siguiente\: es el propio hilo quien decide cómo terminar.
+}
+
+::t2-s3-08::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    val t \= Thread \{
+        try \{
+            Thread.sleep(5000)
+        \} catch (e\: InterruptedException) \{
+            println(Thread.currentThread().isInterrupted)
+        \}
+    \}
+    t.start()
+    Thread.sleep(200)
+    t.interrupt()
+    t.join()
+\}
+```{
+=false
+~true
+~No imprime nada
+~Lanza InterruptedException sin capturar
+####Al lanzarse la `InterruptedException`, la marca de interrupción se desactiva, así que `isInterrupted` vale false dentro del `catch`.
+}
+
+::t2-s3-09::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    val t \= thread \{
+        var suma \= 0L
+        for (i in 1..200_000_000) suma +\= i
+        println("suma \= $suma")
+    \}
+    t.interrupt()
+    t.join()
+    println("fin")
+\}
+```{
+="suma \= 20000000100000000" y después "fin"
+~Solo "fin"\: el hilo se interrumpe antes de terminar la suma
+~Lanza InterruptedException y no imprime la suma
+~Imprime una suma parcial menor y después "fin"
+####Un hilo que calcula sin esperar solo recibe una marca que él mismo debe consultar con `isInterrupted`. Si nunca la comprueba, `interrupt()` no tiene ningún efecto.
+}
+
+::t2-s3-10::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+fun main() \{
+    val nombres \= ConcurrentHashMap.newKeySet<String>()
+    val executor \= Executors.newSingleThreadExecutor()
+    repeat(10) \{
+        executor.submit \{ nombres.add(Thread.currentThread().name) \}
+    \}
+    executor.shutdown()
+    executor.awaitTermination(1, TimeUnit.MINUTES)
+    println(nombres.size)
+\}
+```{
+=1
+~10
+~4
+~Un valor entre 1 y 10, no determinista
+####`newSingleThreadExecutor()` tiene un único hilo que ejecuta todas las tareas, así que solo se registra un nombre distinto.
+}
+
+::t2-s3-11::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+import java.util.concurrent.Executors
+fun main() \{
+    val executor \= Executors.newFixedThreadPool(2)
+    executor.submit \{ println("tarea") \}
+    println("fin de main")
+\}
+```{
+=Imprime "fin de main" y "tarea", pero el programa no termina
+~Imprime las dos líneas y el programa termina
+~Imprime solo "fin de main", porque la tarea se cancela al acabar main
+~No compila\: submit solo admite objetos Runnable
+####Sin `shutdown()`, los hilos del pool siguen esperando tareas y la JVM no puede terminar, porque son hilos normales.
+}
+
+::t2-s3-12::[markdown]¿Qué imprime este programa (Java 21)?
+```kotlin
+fun main() \{
+    val v \= Thread.ofVirtual().start \{ println(Thread.currentThread().isVirtual) \}
+    v.join()
+    val p \= Thread \{ println(Thread.currentThread().isVirtual) \}
+    p.start()
+    p.join()
+\}
+```{
+=true y después false
+~false y después false
+~false y después true
+~true y después true
+####`Thread.ofVirtual()` crea un hilo virtual; `Thread \{ \}` crea un hilo de plataforma normal.
+}
+
+::t2-s3-13::[markdown]¿Qué imprime este programa (Java 21)?
+```kotlin
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+fun main() \{
+    val hechas \= AtomicInteger()
+    Executors.newVirtualThreadPerTaskExecutor().use \{ executor ->
+        repeat(10_000) \{
+            executor.execute \{
+                Thread.sleep(500)
+                hechas.incrementAndGet()
+            \}
+        \}
+    \}
+    println(hechas.get())
+\}
+```{
+=10000
+~0
+~Un valor menor que 10000
+~Lanza OutOfMemoryError por crear 10.000 hilos
+####`use` cierra el executor al salir y, al hacerlo, espera a que terminen todas las tareas. Los hilos virtuales son baratos, y las 10.000 esperas transcurren a la vez.
+}
+
+::t2-s3-14::[markdown]¿Qué imprime este programa?
+```kotlin
+class Saludo \: Thread() \{
+    override fun run() \{
+        println("Hola desde $\{currentThread().name\}")
+    \}
+\}
+fun main() \{
+    val s \= Saludo()
+    s.name \= "S"
+    s.start()
+    s.join()
+    s.run()
+\}
+```{
+="Hola desde S" y después "Hola desde main"
+~"Hola desde S" dos veces
+~"Hola desde main" dos veces
+~"Hola desde main" y después "Hola desde S"
+####`start()` ejecuta `run()` en el hilo nuevo; la llamada directa `s.run()` lo hace en el hilo principal, aunque el objeto sea el mismo.
+}
+
+::t2-s3-15::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlinx.coroutines.*
+fun main() \= runBlocking \{
+    launch \{
+        delay(1000)
+        println("Corrutina 1")
+    \}
+    launch \{
+        delay(500)
+        println("Corrutina 2")
+    \}
+    println("Hilo principal")
+\}
+```{
+="Hilo principal", "Corrutina 2" y "Corrutina 1", en ese orden
+~"Corrutina 1", "Corrutina 2" y "Hilo principal", en ese orden
+~"Hilo principal", "Corrutina 1" y "Corrutina 2", en ese orden
+~"Corrutina 2", "Hilo principal" y "Corrutina 1", en ese orden
+####`launch` no espera, así que se imprime primero "Hilo principal". `delay()` suspende cada corrutina sin bloquear el hilo y la de 500 ms despierta antes que la de 1000 ms.
+}
+
+::t2-s3-16::[markdown]¿Por qué se suele preferir pasar una lambda a `Thread` frente a heredar de la clase `Thread`?{
+=Separa la tarea de su mecanismo de ejecución y no consume la única herencia de la clase
+~Porque una lambda siempre se ejecuta en más de un hilo
+~Porque heredar de Thread impide usar `start()`
+~Porque las lambdas no necesitan que el hilo termine
+####Con una lambda, la misma tarea podría enviarse luego a un pool sin cambiarla; además, una clase solo puede heredar de otra.
+}
+
+::t2-s3-17::[markdown]Se quiere que un hilo de alta prioridad se ejecute siempre antes que otro de baja prioridad para que el programa funcione bien. ¿Qué es lo correcto?{
+=No confiar en las prioridades y sincronizar los hilos explícitamente, por ejemplo con `join()`
+~Dar a uno `MAX_PRIORITY` y a otro `MIN_PRIORITY`, lo que lo garantiza
+~Usar `yield()` en el hilo de baja prioridad, que garantiza el orden
+~Hacer ambos hilos daemon
+####Las prioridades son solo sugerencias al planificador y su efecto depende del sistema operativo y de la carga, así que nunca deben usarse para garantizar la corrección.
+}
+
+::t2-s3-18::[markdown]Un servidor recibe 50.000 tareas cortas de golpe y crea un hilo de plataforma para cada una. ¿Qué problema evita un pool de hilos como `newFixedThreadPool(n)`?{
+=Que se cree un número ilimitado de hilos y se agote la memoria\: las tareas esperan en una cola
+~Que las tareas se ejecuten de una en una
+~Que las tareas puedan compartir datos
+~Que el programa necesite llamar a join() en cada hilo
+####Un pool reutiliza un número limitado de hilos que van cogiendo tareas de una cola. La espera será mayor si llegan muchas, pero no se colapsa el sistema.
+}
+
+::t2-s3-19::[markdown]Quieres comprobar cada minuto si un servicio sigue activo sin escribir un hilo con un bucle y un `sleep()`. ¿Qué usarías?{
+=`Executors.newScheduledThreadPool(n)` con `scheduleAtFixedRate`
+~`Executors.newSingleThreadExecutor()` con `schedule`
+~`Executors.newCachedThreadPool()` con `submit`
+~`Thread.ofVirtual().start`
+####El pool programado ejecuta tareas con retraso (`schedule`) o de forma periódica (`scheduleAtFixedRate`).
+}
+
+::t2-s3-20::[markdown]Marca las afirmaciones correctas sobre los hilos daemon\:{
+~%33.33333%La JVM no espera a que terminen para finalizar el programa
+~%33.33333%Son útiles para tareas de soporte, como limpiar una caché
+~%33.33333%Pueden cortarse en cualquier punto, sin ejecutar sus bloques `finally`
+~%-100%Son adecuados para guardar ficheros que deben quedar completos
+####Los trabajos que deben terminar bien (guardar un fichero, procesar un pago) deben hacerse en hilos normales.
+}
+
+::t2-s3-21::[markdown]Marca las afirmaciones correctas sobre `interrupt()`\:{
+~%33.33333%Es una petición, no una orden\: el hilo decide cómo y cuándo parar
+~%33.33333%Si el hilo está en `sleep()` o `join()`, la espera se corta con una `InterruptedException`
+~%33.33333%Si el hilo está trabajando, solo se activa una marca que debe consultar con `isInterrupted`
+~%-100%Detiene el hilo de forma inmediata y segura aunque esté trabajando
+####Un hilo no se puede detener a la fuerza de forma segura porque podría dejar ficheros o datos compartidos a medias.
+}
+
+::t2-s3-22::[markdown]Marca las ventajas de usar un `ExecutorService` frente a crear un hilo por tarea\:{
+~%33.33333%Se reutilizan los hilos en lugar de crearlos y destruirlos
+~%33.33333%Se limita el número de hilos que trabajan a la vez
+~%33.33333%Se separa qué hay que hacer (la tarea) de cómo se ejecuta
+~%-100%Garantiza que las tareas terminan en el mismo orden en que se enviaron en cualquier pool
+####Solo `newSingleThreadExecutor()` ejecuta las tareas en orden y de una en una; en un pool de varios hilos el orden de finalización no está garantizado.
+}
+
+::t2-s3-23::[markdown]Marca las afirmaciones correctas sobre los hilos virtuales de Java 21\:{
+~%33.33333%Se usan con la misma API de `Thread`
+~%33.33333%Cuando uno espera E/S, la JVM libera el hilo del sistema operativo para otro hilo virtual
+~%33.33333%No hay que meterlos en un pool\: se crea uno nuevo por cada tarea
+~%-100%Aceleran las tareas de cálculo intensivo porque tienen más núcleos disponibles
+####Un hilo virtual que calcula nunca espera, así que no libera el hilo del sistema operativo\: para cálculo conviene un pool fijo con tantos hilos como núcleos.
+}
+
+::t2-s3-24::[markdown]Método de `Thread` que hay que llamar para que el hilo empiece a ejecutarse en paralelo (solo el nombre)\:{
+=start
+=start()
+=Thread.start
+####`start()` crea el hilo de ejecución; `run()` solo ejecutaría el código en el hilo actual.
+}
+
+::t2-s3-25::[markdown]Método de `ExecutorService` que se llama al terminar de enviar tareas para que el programa pueda acabar (solo el nombre)\:{
+=shutdown
+=shutdown()
+####Sin él los hilos del pool seguirían esperando tareas. Después se puede usar `awaitTermination` para esperar a que acaben.
+}
+
+::t2-s3-26::[markdown]Tras `hilo.join(2000)`, ¿qué propiedad se consulta para saber si el hilo sigue ejecutándose? (solo el nombre){
+=isAlive
+=alive
+=isAlive()
+####`join(millis)` no indica cómo ha ido la espera, por eso hay que comprobar `isAlive`.
+}
+
+::t2-s3-27::[markdown]Valor numérico de prioridad por defecto (`NORM_PRIORITY`) de un hilo\:{
+=5
+####Las prioridades van de 1 (`MIN_PRIORITY`) a 10 (`MAX_PRIORITY`), y 5 es el valor por defecto.
+}
+
+::t2-s3-28::[markdown]La función `thread(...)` de Kotlin inicia el hilo de inmediato por defecto, sin necesidad de llamar a `start()`.{T
+####Su parámetro `start` vale true por defecto; con `start \= false` hay que arrancarlo a mano.
+}
+
+::t2-s3-29::[markdown]Un hilo con prioridad `MAX_PRIORITY` siempre termina antes que otro con prioridad `MIN_PRIORITY`.{F
+####Las prioridades son solo sugerencias; si hay núcleos libres, ambos pueden avanzar a la vez y el de prioridad baja incluso terminar primero.
+}

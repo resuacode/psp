@@ -1,0 +1,234 @@
+::t1-s3-01::[markdown]¿Cuál es la diferencia entre un programa y un proceso?{
+=Un programa es un fichero en el disco; al ejecutarlo se convierte en un proceso que ocupa memoria y usa la CPU
+~Un programa es un proceso que está en estado Terminado
+~Un proceso es el código fuente y un programa es el código ya compilado
+~Un programa solo puede ejecutarse una vez, mientras que un proceso se puede repetir
+####Es como una receta (texto que no hace nada por sí solo) y el acto de cocinarla. Por eso un mismo programa puede tener varios procesos a la vez.
+}
+
+::t1-s3-02::[markdown]Una pestaña del navegador se cuelga y el resto sigue funcionando con normalidad. ¿A qué se debe?{
+=Cada pestaña es un proceso con su propio espacio de direcciones, y un proceso no puede acceder a la memoria de otro
+~Todas las pestañas son subprocesos que comparten memoria y el sistema reinicia solo la que falla
+~El planificador reparte la CPU a cada pestaña con prioridad distinta
+~El navegador lanza servicios en segundo plano que reemplazan a la pestaña colgada
+####El aislamiento entre procesos hace que, si uno falla, no estropee los datos de los demás.
+}
+
+::t1-s3-03::[markdown]Un servicio de impresión gestiona los trabajos de impresión sin ventana ni intervención del usuario y arranca con el sistema. ¿Qué es?{
+=Un proceso en segundo plano que proporciona una funcionalidad a otras aplicaciones
+~Un ejecutable, que no genera ningún proceso al iniciarse
+~Un subproceso de la aplicación que lo utiliza
+~Un proceso en estado Bloqueado de forma permanente
+####Los servicios son procesos en segundo plano. Un editor de texto, en cambio, lo abre el usuario cuando lo necesita y lo cierra al terminar.
+}
+
+::t1-s3-04::[markdown]Un proceso solicita unos datos al disco y no puede avanzar hasta que lleguen, aunque la CPU esté libre. ¿En qué estado está?{
+=Bloqueado
+~Listo
+~Ejecutando
+~Nuevo
+####Un proceso listo podría ejecutarse ahora mismo y solo necesita que le toque el turno; uno bloqueado espera algo externo (disco, teclado, red).
+}
+
+::t1-s3-05::[markdown]A un proceso que está en ejecución se le acaba su quantum aunque le quede trabajo. ¿A qué estado pasa?{
+=Listo
+~Bloqueado
+~Terminado
+~Nuevo
+####La transición En ejecución → Listo ocurre cuando se le acaba el turno y tiene que dejar paso a otro. Vuelve a la cola de listos.
+}
+
+::t1-s3-06::[markdown]Un proceso bloqueado recibe por fin el resultado que esperaba. ¿Qué ocurre a continuación?{
+=Pasa a Listo y espera a que el planificador le asigne la CPU
+~Pasa directamente a En ejecución
+~Pasa a Terminado
+~Vuelve a Nuevo y se vuelve a crear
+####Es como el paciente que ya tiene su análisis\: no entra directamente, sino que vuelve a la sala de espera (listo) hasta que le llegue el turno.
+}
+
+::t1-s3-07::[markdown]Un proceso por lotes muy largo llega primero a un sistema con planificación FIFO y detrás llegan procesos cortos. ¿Qué problema aparece?{
+=Los procesos cortos tienen que esperar mucho a que termine el largo
+~El proceso largo es expulsado cuando llega otro con menos trabajo
+~Los procesos cortos se ejecutan antes por ser más pequeños
+~El proceso largo sufre inanición
+####Es la cola del supermercado\: si delante hay un carro lleno, quien lleva una barra de pan espera. FIFO no expropia, así que nadie le quita la CPU.
+}
+
+::t1-s3-08::[markdown]Un equipo de escritorio con muchas aplicaciones abiertas debe parecer activo en todas a la vez. ¿Qué algoritmo de planificación encaja mejor?{
+=Round Robin
+~FIFO
+~SJF (Shortest Job First)
+~LIFO
+####Round Robin da un quantum fijo a cada proceso y lo pone al final de la cola cuando lo agota, de modo que nadie espera mucho.
+}
+
+::t1-s3-09::[markdown]¿Qué requisito tiene el algoritmo SJF (Shortest Job First) y no siempre se cumple?{
+=Hay que conocer de antemano el tiempo de ejecución de cada proceso
+~Todos los procesos deben tener la misma prioridad
+~Los procesos deben cederse la CPU voluntariamente
+~Debe existir un quantum fijo para todos
+####SJF reduce el tiempo medio de espera, pero necesita saber cuánto tardará cada trabajo, lo que solo es posible en casos como tareas repetitivas ya ejecutadas antes.
+}
+
+::t1-s3-10::[markdown]En un sistema con planificación por prioridad llegan continuamente procesos de alta prioridad. ¿Qué le puede ocurrir a uno de baja prioridad?{
+=Puede sufrir inanición\: está preparado, pero nunca le llega el turno
+~Pasará a estado Terminado sin haber ejecutado nada
+~Heredará la prioridad del último proceso que se ejecutó
+~Se ejecutará siempre antes porque lleva más tiempo esperando
+####La inanición es la situación en la que un proceso nunca llega a ejecutarse, porque siempre hay otros por delante.
+}
+
+::t1-s3-11::[markdown]Un programa tiene un bucle infinito por error. ¿Qué diferencia hay entre un planificador expropiativo y uno no expropiativo?{
+=Con el expropiativo el resto del sistema sigue respondiendo; con el no expropiativo el bucle acapararía la CPU
+~Con el expropiativo el bucle acapara la CPU; con el no expropiativo el sistema sigue respondiendo
+~En ambos casos el sistema deja de responder hasta que el bucle termine
+~En ambos casos el proceso se mata automáticamente al agotar su quantum
+####Un planificador expropiativo puede interrumpir al proceso en ejecución (por quantum o por llegada de otro de mayor prioridad). Por eso los sistemas de escritorio y móviles actuales son expropiativos.
+}
+
+::t1-s3-12::[markdown]¿Qué ocurre si el quantum de Round Robin es muy corto?{
+=Aumenta la sobrecarga de conmutación de contexto
+~Los procesos interactivos se sienten más lentos
+~Se produce inanición de los procesos más cortos
+~El algoritmo se convierte en no expropiativo
+####Con un quantum muy corto se pierde mucho tiempo guardando el estado de un proceso y cargando el del siguiente. Un quantum muy largo hace que los procesos interactivos se sientan lentos.
+}
+
+::t1-s3-13::[markdown]Un administrador lanza una copia de seguridad en un equipo donde trabajan otros usuarios. ¿Qué efecto tiene este comando?
+```bash
+nice -n 10 ./copia.sh
+```{
+=La copia se ejecuta con menor prioridad que los demás procesos
+~La copia se ejecuta con mayor prioridad que los demás procesos
+~La copia se detiene 10 segundos antes de empezar
+~La copia se ejecuta como máximo 10 veces
+####Cuanto más alto es el valor de nice, más cede la CPU a los otros y menor es su prioridad. Los valores van de -20 (máxima prioridad) a 19 (mínima).
+}
+
+::t1-s3-14::[markdown]Una compresión de ficheros con PID 1234 ya está en marcha y ralentiza el equipo. ¿Qué hace este comando?
+```bash
+renice 10 -p 1234
+```{
+=Cambia la prioridad del proceso en ejecución, dejándolo con menos prioridad, sin reiniciarlo
+~Reinicia el proceso con una prioridad de 10
+~Finaliza el proceso 1234 con la señal 10
+~Lanza 10 copias del proceso con PID 1234
+####A diferencia de `nice`, que fija la prioridad al iniciar un proceso, `renice` modifica la de un proceso ya existente\: no hace falta detenerlo y empezar de nuevo.
+}
+
+::t1-s3-15::[markdown]En Linux hay varios procesos `firefox` y otro llamado `firefox-esr`. ¿Qué diferencia hay entre estos dos comandos?
+```bash
+pkill fire
+killall fire
+```{
+=`pkill fire` afecta a procesos cuyo nombre contenga "fire", y `killall fire` exige el nombre exacto
+~`killall fire` afecta a cualquier nombre parcial, y `pkill fire` exige el nombre exacto
+~Ambos finalizan solo el proceso `firefox` más antiguo
+~Ambos exigen el PID, que no se ha indicado, y fallan
+####`pkill` busca coincidencias parciales y `killall` exige el nombre exacto, por lo que `killall` es más seguro si queremos evitar cerrar otro proceso por accidente.
+}
+
+::t1-s3-16::[markdown]Un proceso guarda datos en ficheros. ¿Por qué se debe probar primero `kill <PID>` y no `kill -9 <PID>`?{
+=`kill` envía SIGTERM, que permite al proceso guardar sus datos y cerrar sus ficheros antes de terminar
+~`kill -9` envía SIGTERM y el proceso puede ignorarlo
+~`kill` envía SIGKILL, que elimina el proceso sin avisarle, y por eso es el más seguro
+~Con `kill -9` el proceso termina, pero queda en estado Bloqueado
+####SIGTERM es pedir que se vaya; SIGKILL (`kill -9`) lo elimina sin avisarle, por lo que puede perder datos o dejar ficheros a medias. Se reserva para procesos que no responden.
+}
+
+::t1-s3-17::[markdown]Un administrador necesita obtener la lista de procesos para guardarla o procesarla en un script, en Windows y en Linux. ¿Qué herramientas encajan?{
+=`tasklist` y `ps`, que dan una instantánea de los procesos
+~`taskkill` y `kill`, que muestran los procesos en pantalla
+~`top` y `htop`, que se actualizan automáticamente
+~El Administrador de tareas y el Monitor de Actividad
+####`top` y `htop` sirven para observar cómo evoluciona el sistema; `ps` y `tasklist` dan una instantánea, adecuada para scripts. `tasklist /fo csv` permite además un formato fácil de procesar.
+}
+
+::t1-s3-18::[markdown]Se ejecuta en Windows este comando con varias ventanas del Bloc de notas abiertas. ¿Qué ocurre?
+```text
+taskkill /im notepad.exe
+```{
+=Se finalizan todos los procesos con ese nombre de imagen, es decir, todas las ventanas abiertas
+~Solo se finaliza la ventana con el PID más bajo
+~Se finaliza una ventana y se pide confirmación para las demás
+~Falla, porque `taskkill` solo admite el PID de un proceso
+####`/im` indica el nombre de imagen (el nombre del fichero ejecutable) y afecta a todos los procesos con ese nombre. Para un solo proceso se usa `/pid`.
+}
+
+::t1-s3-19::[markdown]Marque los estados que forman parte del ciclo de vida de un proceso según el temario\:{
+~%25%Nuevo
+~%25%Listo
+~%25%Bloqueado
+~%25%Terminado
+~%-100%Suspendido por el usuario
+####Los estados más comunes son Nuevo, Listo, Ejecutando, Bloqueado y Terminado, aunque pueden variar ligeramente entre sistemas operativos.
+}
+
+::t1-s3-20::[markdown]Marque los algoritmos de planificación que pueden provocar inanición\:{
+~%50%LIFO
+~%50%Prioridad
+~%-100%Round Robin
+~%-100%SJF (Shortest Job First)
+####Con LIFO, los procesos más antiguos pueden no llegar a usarse; con prioridad, los de baja prioridad pueden esperar indefinidamente. Round Robin reparte quantums a todos los procesos de la cola.
+}
+
+::t1-s3-21::[markdown]Marque las herramientas de línea de comandos de Linux que sirven para monitorizar o gestionar procesos\:{
+~%25%`top`
+~%25%`htop`
+~%25%`ps`
+~%25%`kill`
+~%-100%`tasklist`
+~%-100%`taskkill`
+####`tasklist` y `taskkill` son los equivalentes de Windows.
+}
+
+::t1-s3-22::[markdown]Marque las afirmaciones correctas sobre los subprocesos (hilos)\:{
+~%33.33333%Comparten el espacio de direcciones del proceso al que pertenecen
+~%33.33333%Crearlos es más barato que crear un proceso
+~%33.33333%Un error grave en uno puede afectar a todo el proceso
+~%-100%Cada uno tiene su propio espacio de direcciones aislado
+~%-100%Solo pueden usarse en servidores web
+####Se pierde aislamiento a cambio de eficiencia y facilidad para compartir datos. Los servidores web son solo un ejemplo de uso.
+}
+
+::t1-s3-23::[markdown]Situación en la que un proceso nunca llega a ejecutarse porque siempre hay otros por delante (una palabra)\:{
+=inanición
+=inanicion
+####El proceso está preparado, pero no le llega el turno.
+}
+
+::t1-s3-24::[markdown]Algoritmo de planificación equivalente a la cola de un supermercado\: se atiende al primero que llega (siglas)\:{
+=FIFO
+=First In First Out
+=First In, First Out
+####FIFO asigna el recurso al primer proceso que lo solicita y no es expropiativo.
+}
+
+::t1-s3-25::[markdown]Comando de Linux para cambiar la prioridad de un proceso que ya está en ejecución (una palabra)\:{
+=renice
+####`nice` establece la prioridad al lanzar un proceso; `renice` la modifica en uno existente.
+}
+
+::t1-s3-26::[markdown]Nombre de la señal con la que `kill <PID>` pide a un proceso que termine de forma ordenada (nombre de la señal)\:{
+=SIGTERM
+####SIGTERM es la señal por defecto; SIGKILL (`kill -9`) elimina el proceso sin darle opción a limpiar.
+}
+
+::t1-s3-27::[markdown]Tiempo máximo que un proceso puede usar la CPU antes de ser interrumpido y devuelto a la cola de listos (una palabra)\:{
+=quantum
+=cuanto
+=quanto
+####Es el concepto fundamental de Round Robin, donde cada proceso recibe un quantum fijo.
+}
+
+::t1-s3-28::[markdown]Un proceso en estado Bloqueado pasa directamente a En ejecución cuando llega el dato que esperaba.{F
+####Pasa antes a Listo, y allí espera a que el planificador le asigne la CPU.
+}
+
+::t1-s3-29::[markdown]Round Robin es un algoritmo de planificación expropiativo.{T
+####Interrumpe al proceso cuando agota su quantum. FIFO, en cambio, es no expropiativo.
+}
+
+::t1-s3-30::[markdown]Para usar valores negativos con `nice` normalmente se requieren permisos de administrador.{T
+####Si no, cualquier usuario podría acaparar la CPU dándose la máxima prioridad.
+}

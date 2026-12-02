@@ -1,0 +1,301 @@
+::t2-s2-01::[markdown]¿Cuál de estas descripciones corresponde a un hilo de ejecución?{
+=La unidad más pequeña de procesamiento que puede planificar el sistema operativo, dentro de un proceso
+~Una instancia completa de un programa con su propio espacio de memoria
+~Un fichero ejecutable almacenado en disco
+~Un mecanismo del sistema operativo para que dos procesos intercambien datos
+####Un proceso es el programa en ejecución con su propio espacio de memoria; un hilo es una secuencia de ejecución dentro de él y comparte esa memoria con los demás hilos del proceso.
+}
+
+::t2-s2-02::[markdown]De estos elementos, ¿cuál tiene cada hilo de un proceso de forma independiente, sin compartirlo con los demás hilos?{
+=Su pila de ejecución (stack)
+~El heap con los objetos del programa
+~Los descriptores de archivos abiertos
+~El código del programa
+####Cada hilo va por una parte distinta del código, con sus propias llamadas y variables locales, por eso necesita su propia pila, su contador de programa y sus registros. El heap, los ficheros abiertos y el código se comparten.
+}
+
+::t2-s2-03::[markdown]¿Qué imprime este programa?
+```kotlin
+fun contar()\: Int \{
+    var n \= 0
+    repeat(1000) \{ n++ \}
+    return n
+\}
+fun main() \{
+    val r \= IntArray(2)
+    val hilos \= List(2) \{ i -> Thread \{ r[i] \= contar() \} \}
+    hilos.forEach \{ it.start() \}
+    hilos.forEach \{ it.join() \}
+    println(r.toList())
+\}
+```{
+=[1000, 1000]
+~[2000, 2000]
+~[1000, 2000]
+~Un valor impredecible, porque n es compartida
+####`n` es una variable local de `contar()`\: vive en la pila de cada hilo, así que cada hilo tiene la suya y no hay datos compartidos que sincronizar.
+}
+
+::t2-s2-04::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    var dato \= 0
+    val t \= Thread \{ dato \= 42 \}
+    t.start()
+    t.join()
+    println(dato)
+\}
+```{
+=42
+~0
+~Error\: el hilo no puede modificar variables del hilo principal
+~Depende del planificador, no se puede saber
+####Los hilos comparten el espacio de memoria del proceso, así que el hilo ve y modifica la misma variable. Con `join()` se garantiza que ha terminado antes de imprimir.
+}
+
+::t2-s2-05::[markdown]Un navegador separa cada pestaña en un proceso distinto. ¿Qué ventaja busca con ello?{
+=Aislamiento\: si una pestaña falla, las demás no se ven afectadas
+~Que las pestañas compartan memoria fácilmente
+~Que crear una pestaña sea más rápido y barato
+~Que no haga falta ninguna comunicación entre ellas
+####Los procesos tienen memoria independiente, por lo que ofrecen más aislamiento y seguridad, a costa de ser más pesados y de necesitar mecanismos especiales (IPC) para comunicarse.
+}
+
+::t2-s2-06::[markdown]Un servidor atiende a varios clientes a la vez y todos consultan la misma información en memoria. ¿Qué es más adecuado?{
+=Hilos dentro de un mismo proceso, porque comparten los datos y son más ligeros
+~Un proceso por cliente, para que cada uno tenga su copia de los datos
+~Un único hilo que atienda a los clientes de uno en uno
+~Procesos separados que se comunican por IPC para cada consulta
+####Cuando las tareas forman parte del mismo programa y trabajan con los mismos datos, los hilos son más ligeros y la comunicación es más sencilla (memoria compartida).
+}
+
+::t2-s2-07::[markdown]¿Qué imprime este programa?
+```kotlin
+fun main() \{
+    val t \= Thread \{ println("trabajando") \}
+    println(t.state)
+    t.start()
+    t.join()
+    println(t.state)
+\}
+```{
+=NEW, trabajando y TERMINATED, en ese orden
+~RUNNABLE, trabajando y TERMINATED, en ese orden
+~NEW, trabajando y RUNNABLE, en ese orden
+~TERMINATED, trabajando y TERMINATED, en ese orden
+####Antes de `start()` el hilo está en estado NEW; tras `join()` ya ha terminado y su estado es TERMINATED.
+}
+
+::t2-s2-08::[markdown]El hilo principal consulta el estado de `t` mientras este duerme. ¿Qué imprime?
+```kotlin
+fun main() \{
+    val t \= Thread \{ Thread.sleep(2000) \}
+    t.start()
+    Thread.sleep(300)
+    println(t.state)
+\}
+```{
+=TIMED_WAITING
+~WAITING
+~BLOCKED
+~RUNNABLE
+####`Thread.sleep(2000)` es una espera con tiempo límite. WAITING es una espera sin límite (por ejemplo `join()` sin argumentos) y BLOCKED es esperar un bloqueo.
+}
+
+::t2-s2-09::[markdown]¿Qué estado imprime el hilo principal para `b`?
+```kotlin
+fun main() \{
+    val a \= Thread \{ Thread.sleep(1500) \}
+    val b \= Thread \{ a.join() \}
+    a.start()
+    b.start()
+    Thread.sleep(300)
+    println(b.state)
+\}
+```{
+=WAITING
+~TIMED_WAITING
+~BLOCKED
+~RUNNABLE
+####`b` está en `a.join()` sin tiempo límite, esperando indefinidamente a que otro hilo termine\: es el estado WAITING.
+}
+
+::t2-s2-10::[markdown]¿Qué estado imprime el hilo principal para `t`, y después qué ocurre?
+```kotlin
+fun main() \{
+    val lock \= Any()
+    val t \= Thread \{ synchronized(lock) \{ println("dentro") \} \}
+    synchronized(lock) \{
+        t.start()
+        Thread.sleep(300)
+        println(t.state)
+    \}
+    t.join()
+\}
+```{
+=Imprime BLOCKED y, cuando main sale del bloque, el hilo imprime "dentro"
+~Imprime WAITING y el hilo nunca llega a imprimir "dentro"
+~Imprime RUNNABLE y "dentro" aparece antes de la línea del estado
+~Imprime TIMED_WAITING porque main ha usado sleep
+####El hilo `t` intenta entrar en una zona `synchronized` cuyo bloqueo tiene `main`\: queda BLOCKED hasta que este lo libera, y entonces continúa.
+}
+
+::t2-s2-11::[markdown]El hilo del programa está calculando sin parar mientras main consulta su estado. ¿Qué imprime?
+```kotlin
+fun main() \{
+    val t \= Thread \{ while (true) \{ \} \}
+    t.isDaemon \= true
+    t.start()
+    Thread.sleep(300)
+    println(t.state)
+\}
+```{
+=RUNNABLE
+~RUNNING
+~BLOCKED
+~TIMED_WAITING
+####La JVM no tiene el valor RUNNING\: agrupa "listo para ejecutarse" y "en ejecución" bajo RUNNABLE.
+}
+
+::t2-s2-12::[markdown]Un hilo estaba en `sleep()` y la espera acaba. ¿A qué estado pasa?{
+=Ejecutable (Runnable)\: el planificador decidirá cuándo le toca
+~En ejecución, de forma inmediata
+~Nuevo (New)
+~Terminado (Terminated)
+####Cuando un hilo deja de esperar no pasa directamente a ejecutarse\: vuelve a Ejecutable y el planificador decide cuándo le asigna un procesador.
+}
+
+::t2-s2-13::[markdown]Un programa hace cálculos intensivos en una máquina de 4 núcleos y crea 40 hilos de cálculo. ¿Qué cabe esperar?{
+=Casi ninguna mejora respecto a usar unos 4 hilos, porque se reparten el mismo tiempo de CPU
+~Que vaya 10 veces más rápido, porque hay 10 hilos por núcleo
+~Que vaya más rápido solo si los hilos tienen distinta prioridad
+~Que se bloquee, porque no puede haber más hilos que núcleos
+####En tareas de cálculo, más hilos que núcleos no aportan casi nada. Si los hilos pasaran el tiempo esperando (red, disco), sí podría haber muchos más.
+}
+
+::t2-s2-14::[markdown]Dos hilos leen a la vez el saldo de una cuenta (100), cada uno le suma 50 y lo escribe. Al final el saldo es 150 en lugar de 200. ¿Cómo se llama este problema?{
+=Condición de carrera
+~Interbloqueo
+~Inanición
+~Sobrecarga de sincronización
+####El resultado depende del orden en que se intercalan los hilos al acceder y modificar datos compartidos, y por eso es impredecible.
+}
+
+::t2-s2-15::[markdown]Un hilo de baja prioridad no llega a ejecutar su trabajo porque otros hilos acaparan siempre el recurso que necesita, aunque el programa sigue avanzando. ¿De qué problema se trata?{
+=Inanición (starvation)
+~Interbloqueo (deadlock)
+~Condición de carrera
+~Complejidad de depuración
+####En el interbloqueo todos los implicados quedan parados esperándose entre sí; en la inanición el programa avanza, pero un hilo concreto nunca consigue el recurso.
+}
+
+::t2-s2-16::[markdown]En este ejemplo conceptual de interfaz gráfica, ¿por qué se llama a `runOnUiThread` para mostrar los datos?
+```kotlin
+fun loadData() \{
+    Thread \{
+        val data \= fetchDataFromServer() // Operación lenta
+        runOnUiThread \{
+            displayData(data)
+        \}
+    \}.start()
+\}
+```{
+=Porque la interfaz normalmente solo se puede modificar desde el hilo principal
+~Porque el hilo secundario no puede mostrar datos en pantalla por falta de memoria
+~Para que fetchDataFromServer() se ejecute más rápido
+~Porque cada hilo tiene su propia interfaz y hay que sincronizarlas
+####El hilo secundario hace la parte lenta para no congelar la ventana y vuelve al hilo principal solo para actualizar la interfaz.
+}
+
+::t2-s2-17::[markdown]¿Por qué los hilos a nivel de usuario (gestionados solo por la aplicación) no pueden aprovechar varios núcleos?{
+=Porque el sistema operativo solo ve un hilo y no puede repartirlos entre los núcleos
+~Porque son más pesados que los hilos de kernel
+~Porque no pueden compartir memoria entre ellos
+~Porque solo funcionan en sistemas con una única CPU física por diseño del hardware
+####Son más rápidos de crear y gestionar, pero el SO desconoce su existencia; además, si uno se bloquea en una operación del sistema, pueden quedar parados todos.
+}
+
+::t2-s2-18::[markdown]En la JVM, ¿cómo se ejecutan los hilos virtuales (Java 21)?{
+=Muchos hilos virtuales sobre un pequeño número de hilos del sistema operativo (modelo M\:N)
+~Cada hilo virtual se mapea a un hilo del sistema operativo (modelo 1\:1)
+~Todos en un único hilo de usuario sin soporte de la JVM
+~Cada uno en un proceso independiente del sistema operativo
+####Los hilos de plataforma son 1\:1 con los del SO. Los virtuales los gestiona la JVM y, al bloquearse en E/S, libera el hilo del SO para ejecutar otro hilo virtual.
+}
+
+::t2-s2-19::[markdown]Marca lo que comparten todos los hilos de un mismo proceso\:{
+~%33.33333%El heap y las variables globales
+~%33.33333%Los descriptores de archivos abiertos
+~%33.33333%El código del programa
+~%-100%La pila de ejecución
+~%-100%El contador de programa
+####Lo propio de cada hilo es el contador de programa, los registros de la CPU, la pila y su estado de ejecución.
+}
+
+::t2-s2-20::[markdown]Marca las ventajas de la programación multihilo que se citan en el temario\:{
+~%25%Capacidad de respuesta\: la interfaz sigue receptiva durante operaciones largas
+~%25%Compartición de recursos entre hilos del mismo proceso
+~%25%Economía\: crear hilos es más barato que crear procesos
+~%25%Aprovechamiento de varios núcleos de CPU
+~%-100%Elimina la necesidad de sincronizar el acceso a datos compartidos
+####Al compartir memoria, justamente aparece la necesidad de sincronizar\: es uno de los desafíos principales de la programación multihilo.
+}
+
+::t2-s2-21::[markdown]Marca los desafíos propios de la programación multihilo\:{
+~%25%Condiciones de carrera
+~%25%Interbloqueos
+~%25%Inanición
+~%25%Depuración más difícil por el no determinismo
+~%-100%Imposibilidad de usar más de un núcleo
+####La concurrencia permite aprovechar varios núcleos; sus riesgos son los problemas de acceso a recursos compartidos, la espera indefinida y la dificultad de reproducir errores.
+}
+
+::t2-s2-22::[markdown]Marca las situaciones en las que un hilo está esperando y no consume CPU\:{
+~%33.33333%Intenta entrar en una zona `synchronized` que tiene otro hilo
+~%33.33333%Ha llamado a `join()` y espera a que otro hilo termine
+~%33.33333%Ha llamado a `Thread.sleep(1000)`
+~%-100%Está ejecutando un bucle de cálculo
+~%-100%Está listo y espera a que el planificador le asigne un procesador
+####Son los estados Bloqueado, Esperando y Esperando con tiempo límite. Un hilo en bucle de cálculo está ejecutándose, y uno listo para ejecutarse está en Runnable, esperando solo al planificador.
+}
+
+::t2-s2-23::[markdown]Estado (nombre en inglés, como lo devuelve la propiedad `state`) de un hilo que se ha creado pero aún no ha llamado a `start()`\:{
+=NEW
+=New
+####Estados de la JVM\: NEW, RUNNABLE, BLOCKED, WAITING, TIMED_WAITING y TERMINATED.
+}
+
+::t2-s2-24::[markdown]Cada proceso tiene al menos un hilo desde el que se pueden crear los demás. ¿Cómo se llama? (hilo ...){
+=hilo principal
+=principal
+=main
+=main thread
+=hilo main
+####Es el hilo principal o main thread.
+}
+
+::t2-s2-25::[markdown]Situación en la que dos o más hilos esperan indefinidamente recursos que retienen los otros, sin que el programa muestre ningún error. Escribe su nombre en inglés o en español\:{
+=deadlock
+=interbloqueo
+=interbloqueos
+=deadlocks
+####Por ejemplo, un hilo tiene bloqueada la cuenta A y necesita la B, mientras otro tiene la B y necesita la A.
+}
+
+::t2-s2-26::[markdown]Los hilos virtuales están disponibles desde Java ... (escribe solo el número de versión)\:{
+=21
+=Java 21
+####Son hilos ligeros gestionados por la JVM, fruto del proyecto Loom, disponibles desde Java 21.
+}
+
+::t2-s2-27::[markdown]Los hilos de un mismo proceso tienen cada uno su propio espacio de memoria independiente.{F
+####Eso lo tienen los procesos. Los hilos de un proceso comparten el espacio de memoria, lo que facilita la comunicación pero aumenta el riesgo de interferencia.
+}
+
+::t2-s2-28::[markdown]La propiedad `state` de un hilo en Kotlin puede devolver RUNNING cuando el hilo está ejecutándose en un procesador.{F
+####La JVM agrupa "listo para ejecutarse" y "en ejecución" en el valor RUNNABLE.
+}
+
+::t2-s2-29::[markdown]Un hilo virtual no equivale a un hilo del sistema operativo\: lo gestiona la JVM y muchos hilos virtuales comparten pocos hilos del sistema operativo.{T
+####Es lo que permite crear cientos de miles sin agotar la memoria cuando pasan el tiempo esperando E/S.
+}

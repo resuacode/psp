@@ -1,0 +1,273 @@
+::t3-s3-01::[markdown]Una vez establecida una conexión TCP, ambos extremos pueden leer y escribir. ¿Qué es el "protocolo de aplicación" del que habla el temario?{
+=El acuerdo entre cliente y servidor sobre quién habla primero y en qué formato
+~El protocolo de transporte que elige el sistema operativo (TCP o UDP)
+~El conjunto de cabeceras que añade TCP a cada paquete
+~El orden en que se crean los sockets en el servidor
+####Sin ese acuerdo, los dos podrían quedarse leyendo a la vez, esperando al otro para siempre.
+}
+
+::t3-s3-02::[markdown]El servidor responde con `println`, pero su `PrintWriter` se creó sin autoFlush. ¿Qué le ocurre al cliente, que lee con un timeout de 300 ms?
+```kotlin
+val output \= PrintWriter(clientSocket.getOutputStream())  // servidor
+output.println("Hola cliente")
+socket.soTimeout \= 300  // cliente
+println(input.readLine())
+```{
+=Se lanza SocketTimeoutException\: el texto queda en el búfer y no sale
+~Imprime "Hola cliente"
+~Imprime null
+~Se lanza ConnectException
+####Sin autoFlush el texto puede quedarse en un búfer intermedio sin llegar a salir, y los dos extremos se quedan esperando (aquí hasta el timeout).
+}
+
+::t3-s3-03::[markdown]El servidor escribe con `print` en lugar de `println`. ¿Qué ocurre en el cliente?
+```kotlin
+output.print("Hola")      // servidor, con autoFlush \= true
+socket.soTimeout \= 300
+println(input.readLine())  // cliente
+```{
+=readLine no termina y se lanza SocketTimeoutException
+~Imprime "Hola"
+~Imprime null
+~Se lanza ConnectException
+####readLine() espera hasta recibir el salto de línea. Sin él, aunque los datos hayan salido, no se completa la línea.
+}
+
+::t3-s3-04::[markdown]Un cliente envía tres líneas y cierra el socket. ¿Qué imprime el servidor?
+```kotlin
+var n \= 0
+while (input.readLine() !\= null) n++
+println("recibidas $n")
+```{
+=recibidas 3
+~recibidas 0
+~recibidas 1
+~No termina nunca el bucle
+####readLine() devuelve null cuando el otro extremo ha cerrado la conexión, y así acaba el bucle tras leer las tres líneas.
+}
+
+::t3-s3-05::[markdown]El cliente se ejecuta sin que el servidor esté en marcha. ¿Qué imprime?
+```kotlin
+try \{
+    val socket \= Socket("localhost", 6000)
+    println("Conectado")
+\} catch (e\: Exception) \{
+    println("Error\: $\{e.message\}")
+\}
+```{
+=Error\: Connection refused
+~Conectado
+~Error\: Read timed out
+~Error\: Address already in use
+####El constructor de Socket conecta inmediatamente y, si nadie escucha en el puerto, la conexión se rechaza. Por eso se arranca primero el servidor.
+}
+
+::t3-s3-06::[markdown]Servidor iterativo\: atiende a un cliente por completo antes de llamar de nuevo a accept(). Un segundo cliente se conecta mientras el primero sigue conectado, envía una línea y espera respuesta. ¿Qué ocurre?
+```kotlin
+while (true) \{
+    val cliente \= server.accept()
+    atender(cliente)   // lee y responde hasta que el cliente cierra
+\}
+```{
+=Conecta, pero no recibe respuesta hasta que el servidor termine con el primero
+~Recibe respuesta enseguida, porque accept() atiende en paralelo
+~Falla con ConnectException al intentar conectar
+~El servidor cierra al primer cliente para atender al segundo
+####La conexión se establece, pero el servidor no vuelve a accept() hasta acabar con el primero. Un servidor iterativo solo atiende a un cliente a la vez.
+}
+
+::t3-s3-07::[markdown]En un servidor multihilo, ¿qué hace el hilo principal?{
+=Aceptar conexiones con accept() y volver enseguida a esperar más clientes
+~Atender la comunicación con todos los clientes por turnos
+~Esperar a que terminen todos los hilos para aceptar un cliente nuevo
+~Cerrar los sockets de los clientes que han terminado
+####Hace de recepcionista\: recibe a cada cliente, se lo pasa a un hilo (o corrutina) y vuelve a accept(). Si atendiera él mismo, los siguientes se quedarían en la puerta.
+}
+
+::t3-s3-08::[markdown]Cada hilo de un servidor multihilo solo usa su propio socket. ¿Cuándo hace falta sincronizar?{
+=Cuando los hilos comparten datos, como la lista de usuarios de un chat
+~Siempre que haya más de un hilo, aunque no compartan nada
+~Nunca, porque el socket ya sincroniza el acceso
+~Solo cuando se usa Dispatchers.IO
+####Si cada hilo trabaja únicamente con su socket no hay problema de concurrencia; al compartir datos se aplica lo visto en la sincronización del Tema 2.
+}
+
+::t3-s3-09::[markdown]Con el `GestorCliente` de abajo, un cliente se conecta, lee la bienvenida, envía "hola" y luego "salir". Tras "salir", ¿qué devuelve la siguiente lectura del cliente?
+```kotlin
+class GestorCliente(private val socket\: Socket) \{
+    fun run() \{
+        try \{
+            val input \= BufferedReader(InputStreamReader(socket.getInputStream()))
+            val output \= PrintWriter(socket.getOutputStream(), true)
+            output.println("Bienvenido")
+            var linea\: String?
+            while (input.readLine().also \{ linea \= it \} !\= null) \{
+                if ("salir" \=\= linea) break
+                output.println("Eco\: $linea")
+            \}
+        \} finally \{
+            socket.close()
+        \}
+    \}
+\}
+```{
+=null, porque el servidor sale del bucle sin responder y cierra el socket
+~"Eco\: salir"
+~"Bienvenido" de nuevo
+~Se queda esperando indefinidamente
+####Con "salir" se ejecuta break antes del output.println\: no hay eco y el finally cierra el socket, de modo que el cliente recibe null. Probado\: la primera lectura da Bienvenido, la segunda Eco\: hola y la tercera null.
+}
+
+::t3-s3-10::[markdown]Dos clientes se conectan casi a la vez a este servidor. ¿Qué ocurre?
+```kotlin
+while (true) \{
+    val clientSocket \= serverSocket.accept()
+    thread \{ GestorCliente(clientSocket).run() \}
+\}
+```{
+=Los dos reciben "Bienvenido" enseguida, porque cada uno tiene su hilo
+~El segundo recibe "Bienvenido" solo cuando el primero se desconecta
+~El segundo recibe ConnectException
+~Los dos hilos comparten el mismo Socket
+####accept() devuelve un Socket distinto por cliente y el hilo principal vuelve enseguida a esperar, así que ambos son atendidos a la vez.
+}
+
+::t3-s3-11::[markdown]El gestor imprime `Cliente [$\{socket.port\}] dice\: ...` dentro del servidor. ¿Qué puerto muestra socket.port?{
+=El puerto del cliente, distinto para cada conexión
+~El puerto del servidor (6000) para todos los clientes
+~Un puerto fijo que reserva el sistema para cada hilo
+~El puerto del servidor más el número de cliente
+####En el Socket que devuelve accept(), port es el puerto remoto (el del cliente) y localPort el del servidor. Verificado\: atendido.port coincide con cliente.localPort.
+}
+
+::t3-s3-12::[markdown]Un servidor UDP ejecuta el código de abajo una vez. Un cliente UDP le envía "hola" y escribe por pantalla lo que recibe de vuelta. ¿Qué imprime el cliente?
+```kotlin
+socket.receive(packet)
+val texto \= "ECO\: " + String(packet.data, 0, packet.length)
+val resp \= texto.toByteArray()
+socket.send(DatagramPacket(resp, resp.size, packet.address, packet.port))
+```{
+=ECO\: hola
+~hola
+~ECO\: 
+~Nada\: el servidor no sabe a quién responder
+####El paquete recibido se rellena con la dirección y el puerto del remitente, y con ellos el servidor puede responderle. Comprobado ejecutando servidor y cliente en el mismo programa.
+}
+
+::t3-s3-13::[markdown]En un servidor UDP sencillo, ¿por qué no hace falta un hilo por cliente?{
+=Porque un solo socket recibe paquetes de cualquier cliente y no hay conexiones que mantener
+~Porque UDP atiende a cada cliente en el sistema operativo
+~Porque accept() devuelve un socket por cliente
+~Porque UDP solo admite un cliente a la vez
+####No hay accept() ni conexión\: un servidor UDP puede recibir, por ejemplo, las lecturas de cientos de sensores con un único DatagramSocket.
+}
+
+::t3-s3-14::[markdown]Un emisor UDP quiere saber si su mensaje ha llegado. ¿Qué indica el temario?{
+=El receptor debe enviar una respuesta y el emisor esperarla con un tiempo límite
+~Comprobar que send() no lanza excepción
+~Consultar el valor de isConnected del DatagramSocket
+~Usar un buffer más grande en el emisor
+####send() solo indica que el paquete ha salido, no que haya llegado a su destino.
+}
+
+::t3-s3-15::[markdown]¿Qué ventaja ofrecen los hilos virtuales (Java 21) en un servidor con muchos clientes que casi siempre esperan en readLine()?{
+=Mientras esperan no ocupan un hilo del sistema operativo, así que se pueden tener miles
+~Hacen que readLine() deje de ser bloqueante para todo el programa
+~Evitan tener que cerrar los sockets
+~Permiten atender a todos los clientes con un único hilo de plataforma sin cambiar nada
+####El código del servidor es casi el mismo (Thread.startVirtualThread en lugar de thread); lo que cambia es el coste de cada hilo.
+}
+
+::t3-s3-16::[markdown]¿Qué imprime este código en Java 21?
+```kotlin
+var virtual \= false
+Thread.startVirtualThread \{
+    virtual \= Thread.currentThread().isVirtual
+\}.join()
+println(virtual)
+```{
+=true
+~false
+~No compila
+~Se lanza IllegalStateException
+####startVirtualThread crea un hilo virtual; isVirtual lo confirma. En el servidor, solo cambia esta línea respecto a la versión con thread.
+}
+
+::t3-s3-17::[markdown]En el servidor con corrutinas se usa Dispatchers.IO con sockets clásicos. ¿Qué limitación tiene?{
+=Cada corrutina ocupa un hilo del pool mientras espera en readLine(), y el pool tiene unos 64 hilos
+~Cada corrutina crea un hilo nuevo del sistema operativo
+~Las corrutinas no pueden usar sockets
+~El pool de Dispatchers.IO solo tiene un hilo
+####readLine() bloquea en lugar de suspender, así que el servidor solo atendería a la vez a unos 64 clientes. Para algo realmente no bloqueante hacen falta Ktor o Java NIO.
+}
+
+::t3-s3-18::[markdown]Marca los motivos por los que se envuelven los flujos del socket en BufferedReader y PrintWriter\:{
+~%33.33333%readLine() devuelve una línea completa, y el salto de línea marca dónde acaba cada mensaje
+~%33.33333%println() añade el salto de línea al enviar
+~%33.33333%Con autoFlush \= true los datos se envían de inmediato
+~%-100%Evitan tener que cerrar el socket
+~%-100%Garantizan que el mensaje llegue cifrado
+####Los flujos del socket trabajan con bytes; estas clases permiten intercambiar texto línea a línea, que es lo habitual.
+}
+
+::t3-s3-19::[markdown]Marca las diferencias del código UDP respecto al TCP\:{
+~%33.33333%No hay accept(), porque no hay conexión que aceptar
+~%33.33333%Se trabaja con paquetes completos, no con flujos
+~%33.33333%Un solo socket puede recibir paquetes de cualquier cliente
+~%-100%El servidor necesita siempre un hilo por cliente
+~%-100%El emisor falla con ConnectException si el receptor no está en marcha
+####En UDP, send() no falla aunque el receptor no esté en marcha; el que falla en ese caso es el constructor de Socket en TCP.
+}
+
+::t3-s3-20::[markdown]Marca las formas de atender a cada cliente que presenta el temario en un servidor concurrente\:{
+~%33.33333%Un hilo de plataforma por cliente
+~%33.33333%Un hilo virtual por cliente
+~%33.33333%Una corrutina por cliente con Dispatchers.IO
+~%-100%Un único hilo que atiende a los clientes por turnos
+####Atender a los clientes por turnos es el servidor iterativo, justo la limitación que se quiere evitar.
+}
+
+::t3-s3-21::[markdown]Marca las situaciones que pueden dejar bloqueados a cliente y servidor\:{
+~%33.33333%Los dos extremos llaman a readLine() esperando al otro
+~%33.33333%Uno envía con print() sin salto de línea mientras el otro usa readLine()
+~%33.33333%Uno escribe sin autoFlush y no vacía el búfer
+~%-100%Usar println con autoFlush \= true y que el otro lea con readLine()
+####El último caso es el correcto\: es el patrón que se usa en los ejemplos. Los demás hacen que alguien espere algo que no sale o no llega.
+}
+
+::t3-s3-22::[markdown]Método de BufferedReader que devuelve una línea completa o null si el otro extremo cerró la conexión (solo el nombre)\:{
+=readLine
+=readLine()
+####Espera hasta recibir el salto de línea.
+}
+
+::t3-s3-23::[markdown]Tipo de servidor que atiende a un solo cliente a la vez, hasta terminar con él (una palabra)\:{
+=iterativo
+=secuencial
+####Para solucionarlo se usan hilos, hilos virtuales o corrutinas.
+}
+
+::t3-s3-24::[markdown]Número aproximado de hilos que tiene por defecto Dispatchers.IO, según el temario\:{
+=64
+=64 hilos
+####Limita cuántos clientes bloqueados en readLine() pueden atenderse a la vez con corrutinas.
+}
+
+::t3-s3-25::[markdown]Nombre del acuerdo entre cliente y servidor sobre quién habla primero y en qué formato (dos palabras)\:{
+=protocolo de aplicacion
+=protocolo de la aplicacion
+=protocolo de aplicación
+####En los ejemplos es sencillo\: el cliente envía una línea y el servidor responde con otra.
+}
+
+::t3-s3-26::[markdown]Con hilos virtuales, el código de GestorCliente tiene que reescribirse de forma sustancial.{F
+####El código es prácticamente el mismo; solo cambia la forma de crear el hilo (Thread.startVirtualThread).
+}
+
+::t3-s3-27::[markdown]Si un cliente se desconecta de forma inesperada, el readLine() del servidor puede devolver null o lanzar una excepción, y el finally garantiza que el socket se cierre.{T
+####Por eso el cierre del socket va en un bloque finally.
+}
+
+::t3-s3-28::[markdown]Un servidor UDP sencillo necesita un hilo por cada cliente que le envía datagramas.{F
+####Un solo socket recibe paquetes de cualquier cliente, lo que lo hace adecuado para recibir lecturas de muchos sensores.
+}

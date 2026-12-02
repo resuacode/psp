@@ -1,0 +1,445 @@
+::t2-s4-01::[markdown]Diez hilos ejecutan `counter++` mil veces cada uno sobre una variable compartida `var counter \= 0` sin ninguna protección. ¿Por qué el valor final suele ser menor que 10000?{
+=Porque `counter++` no es atómico\: son tres pasos (leer, incrementar, escribir) y otro hilo puede colarse entre ellos
+~Porque los hilos no llegan a terminar antes del `join()`
+~Porque la JVM descarta los incrementos repetidos
+~Porque las variables globales no se pueden modificar desde un hilo
+####Si dos hilos leen el mismo valor, ambos escriben valor + 1 y se pierde un incremento. Es una condición de carrera sobre una sección crítica sin proteger.
+}
+
+::t2-s4-02::[markdown]¿Qué imprime este programa?
+```kotlin
+class SafeCounter \{
+    private var count \= 0
+    @Synchronized
+    fun increment() \{
+        count++
+    \}
+    @Synchronized
+    fun getCount() \= count
+\}
+fun main() \{
+    val counter \= SafeCounter()
+    val threads \= List(10) \{
+        Thread \{ repeat(1000) \{ counter.increment() \} \}
+    \}
+    threads.forEach \{ it.start() \}
+    threads.forEach \{ it.join() \}
+    println(counter.getCount())
+\}
+```{
+=10000, siempre
+~Un valor menor que 10000, porque `counter++` no es atómico
+~1000, porque cada método sincronizado solo permite un hilo
+~Depende del planificador y puede variar entre ejecuciones
+####`@Synchronized` hace que solo un hilo ejecute `increment()` a la vez (todos los métodos de la clase usan el monitor de `this`), así que no se pierde ningún incremento.
+}
+
+::t2-s4-03::[markdown]¿Qué imprime este programa?
+```kotlin
+class BankAccount(private var balance\: Double \= 0.0) \{
+    private val lock \= Any()
+    fun deposit(amount\: Double) \{
+        synchronized(lock) \{ balance +\= amount \}
+    \}
+    fun withdraw(amount\: Double)\: Boolean \{
+        synchronized(lock) \{
+            if (balance >\= amount) \{
+                balance -\= amount
+                return true
+            \}
+            return false
+        \}
+    \}
+    fun getBalance() \= synchronized(lock) \{ balance \}
+\}
+fun main() \{
+    val cuenta \= BankAccount()
+    cuenta.deposit(100.0)
+    println(cuenta.withdraw(150.0))
+    println(cuenta.withdraw(60.0))
+    println(cuenta.getBalance())
+\}
+```{
+=false, true y 40.0
+~true, true y 40.0
+~false, false y 100.0
+~true, false y 100.0
+####El saldo es 100\: retirar 150 devuelve false y no cambia nada; retirar 60 devuelve true y deja 40.0. Comprobar el saldo y restarlo debe ir en el mismo bloque `synchronized`.
+}
+
+::t2-s4-04::[markdown]Un método de una clase protege su acceso a `total` con `synchronized(lock1)` y otro método de la misma clase lo hace con `synchronized(lock2)`, siendo dos objetos distintos. ¿Qué ocurre?{
+=Ambos métodos pueden ejecutarse a la vez y `total` queda sin proteger
+~Se produce un deadlock inmediato
+~Quedan protegidos, porque cada método usa un monitor
+~Lanza una excepción al detectar dos locks distintos
+####Todos los accesos a un mismo dato deben sincronizarse sobre el mismo objeto. Cada objeto tiene su propia "llave" y, con dos distintas, los hilos entran a la vez.
+}
+
+::t2-s4-05::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.atomic.AtomicInteger
+fun main() \{
+    val a \= AtomicInteger(5)
+    println(a.getAndIncrement())
+    println(a.incrementAndGet())
+    println(a.compareAndSet(7, 100))
+    println(a.get())
+\}
+```{
+=5, 7, true y 100, cada uno en una línea
+~6, 7, true y 100, cada uno en una línea
+~5, 6, false y 7, cada uno en una línea
+~5, 7, false y 7, cada uno en una línea
+####`getAndIncrement()` devuelve el valor anterior (5) y deja 6; `incrementAndGet()` devuelve el nuevo (7); como el valor es 7, `compareAndSet(7, 100)` tiene éxito y deja 100.
+}
+
+::t2-s4-06::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.atomic.AtomicInteger
+fun main() \{
+    val a \= AtomicInteger(3)
+    val ok \= a.compareAndSet(5, 9)
+    println("$ok $\{a.get()\}")
+\}
+```{
+=false 3
+~true 9
+~false 9
+~true 3
+####`compareAndSet(esperado, nuevo)` solo cambia el valor si sigue siendo el esperado. Aquí es 3, no 5, así que no cambia y devuelve false.
+}
+
+::t2-s4-07::[markdown]Cada hilo pide identificadores con `getAndIncrement()` empezando en 0. ¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+fun main() \{
+    val ids \= AtomicInteger(0)
+    val usados \= ConcurrentHashMap.newKeySet<Int>()
+    val hilos \= List(10) \{
+        Thread \{ repeat(100) \{ usados.add(ids.getAndIncrement()) \} \}
+    \}
+    hilos.forEach \{ it.start() \}
+    hilos.forEach \{ it.join() \}
+    println("$\{usados.size\} $\{usados.max()\}")
+\}
+```{
+=1000 999
+~1000 1000
+~999 998
+~Un número menor que 1000, por identificadores repetidos
+####`getAndIncrement()` es atómico\: ningún hilo recibe un identificador repetido. Como empieza en 0 y devuelve el valor anterior, los 1000 identificadores van de 0 a 999.
+}
+
+::t2-s4-08::[markdown]Para una transferencia entre dos cuentas, ¿por qué dos clases atómicas (una por cuenta, por ejemplo con el saldo en céntimos) no bastan?{
+=Cada operación sería atómica por separado, pero el conjunto no\: otro hilo podría ver el dinero "desaparecido" entre restar y sumar
+~Porque las clases atómicas solo permiten sumar, no restar
+~Porque las clases atómicas bloquean a los hilos y la transferencia necesita ser más rápida
+~Porque las clases atómicas no garantizan la visibilidad entre hilos
+####Las clases atómicas sirven para un único valor con operaciones sencillas. Si hay que mantener coherentes varios datos a la vez, hace falta un bloqueo (`synchronized` o un lock).
+}
+
+::t2-s4-09::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+fun main() \{
+    val lock \= ReentrantLock()
+    lock.lock()
+    val t \= thread \{ println(lock.tryLock()) \}
+    t.join()
+    println(lock.tryLock())
+\}
+```{
+=false y después true
+~true y después true
+~false y después false
+~true y después false
+####`tryLock()` devuelve false de inmediato si otro hilo tiene el lock. El hilo principal sí puede volver a adquirirlo porque `ReentrantLock` es reentrante.
+}
+
+::t2-s4-10::[markdown]¿Qué imprime este programa?
+```kotlin
+import kotlin.concurrent.thread
+fun main() \{
+    val a \= Any()
+    val b \= Any()
+    val t1 \= thread(isDaemon \= true) \{
+        synchronized(a) \{
+            Thread.sleep(300)
+            synchronized(b) \{ \}
+        \}
+    \}
+    val t2 \= thread(isDaemon \= true) \{
+        synchronized(b) \{
+            Thread.sleep(300)
+            synchronized(a) \{ \}
+        \}
+    \}
+    Thread.sleep(1000)
+    println(t1.state)
+    println(t2.state)
+\}
+```{
+=BLOCKED y BLOCKED
+~RUNNABLE y RUNNABLE
+~WAITING y WAITING
+~TERMINATED y TERMINATED
+####Es un deadlock\: cada hilo tiene un lock y espera el del otro. Esperar un bloqueo ocupado es el estado BLOCKED y el programa no avanza ni consume CPU.
+}
+
+::t2-s4-11::[markdown]Los hilos adquieren los locks por orden de id. ¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+class Account(val id\: Int, var balance\: Double) \{
+    val lock \= ReentrantLock()
+\}
+fun transfer(from\: Account, to\: Account, amount\: Double) \{
+    val (first, second) \= if (from.id < to.id) Pair(from, to) else Pair(to, from)
+    first.lock.withLock \{
+        second.lock.withLock \{
+            if (from.balance >\= amount) \{
+                from.balance -\= amount
+                to.balance +\= amount
+            \}
+        \}
+    \}
+\}
+fun main() \{
+    val c1 \= Account(1, 1000.0)
+    val c2 \= Account(2, 1000.0)
+    val t1 \= Thread \{ transfer(c1, c2, 100.0) \}
+    val t2 \= Thread \{ transfer(c2, c1, 50.0) \}
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    println("$\{c1.balance\} $\{c2.balance\}")
+\}
+```{
+=950.0 1050.0
+~900.0 1100.0
+~1050.0 950.0
+~Puede bloquearse por deadlock y no imprimir nada
+####Ambos hilos bloquean primero la cuenta 1, así que no se forma un ciclo (se rompe la espera circular). La cuenta 1 pierde 100 y gana 50, y la 2 al revés.
+}
+
+::t2-s4-12::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+fun main() \{
+    val map \= ConcurrentHashMap<String, Int>()
+    val threads \= List(10) \{
+        Thread \{
+            repeat(100) \{
+                map.compute("counter") \{ _, current -> (current ?\: 0) + 1 \}
+            \}
+        \}
+    \}
+    threads.forEach \{ it.start() \}
+    threads.forEach \{ it.join() \}
+    println(map["counter"])
+\}
+```{
+=1000
+~Un valor menor que 1000 por condición de carrera
+~100
+~null
+####`compute` realiza la lectura y la actualización como una única operación atómica. Un `get` seguido de `put` no lo sería.
+}
+
+::t2-s4-13::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.ArrayBlockingQueue
+import kotlin.concurrent.thread
+fun main() \{
+    val cola \= ArrayBlockingQueue<Int>(2)
+    var suma \= 0
+    val productor \= thread \{
+        for (i in 1..5) cola.put(i)
+        cola.put(-1)
+    \}
+    val consumidor \= thread \{
+        while (true) \{
+            val x \= cola.take()
+            if (x \=\= -1) break
+            suma +\= x
+        \}
+    \}
+    productor.join()
+    consumidor.join()
+    println(suma)
+\}
+```{
+=15
+~14
+~0
+~No termina\: la cola de capacidad 2 se bloquea para siempre
+####`put()` frena al productor cuando la cola está llena y `take()` bloquea al consumidor cuando está vacía. El valor -1 es la señal de fin, así que se suma 1+2+3+4+5.
+}
+
+::t2-s4-14::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.ConcurrentLinkedQueue
+fun main() \{
+    val cola \= ConcurrentLinkedQueue<String>()
+    println(cola.poll())
+    println("sigo")
+\}
+```{
+=null y después "sigo"
+~Se queda esperando hasta que llegue un elemento
+~Lanza una excepción por cola vacía
+~"sigo" y después null
+####Una `ConcurrentLinkedQueue` no bloquea\: con la cola vacía devuelve `null` y el hilo continúa. Una `BlockingQueue` con `take()` sí esperaría.
+}
+
+::t2-s4-15::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.Semaphore
+import kotlin.concurrent.thread
+fun main() \{
+    val s \= Semaphore(0)
+    val t \= thread \{
+        println("esperando")
+        s.acquire()
+        println("continúa")
+    \}
+    Thread.sleep(300)
+    println("avisando")
+    s.release()
+    t.join()
+\}
+```{
+="esperando", "avisando" y "continúa", en ese orden
+~"esperando", "continúa" y "avisando", en ese orden
+~"avisando", "esperando" y "continúa", en ese orden
+~Lanza una excepción\: solo puede liberar un hilo que haya hecho acquire()
+####Un semáforo no tiene propietario\: el hilo principal puede hacer `release()` sin haber hecho `acquire()`, y eso despierta al hilo que esperaba un permiso.
+}
+
+::t2-s4-16::[markdown]¿Qué ocurre al ejecutar este programa?
+```kotlin
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
+fun main() \{
+    val latch \= CountDownLatch(3)
+    repeat(2) \{ thread \{ latch.countDown() \} \}
+    println("esperando")
+    latch.await()
+    println("continúa")
+\}
+```{
+=Imprime "esperando" y el programa se queda parado para siempre
+~Imprime "esperando" y "continúa"
+~Lanza una excepción porque se llama a countDown() menos veces de las previstas
+~Imprime "continúa" antes de "esperando"
+####`await()` solo continúa cuando la cuenta llega a cero. Con 3 y solo 2 llamadas a `countDown()`, nunca se completa.
+}
+
+::t2-s4-17::[markdown]¿Qué imprime este programa?
+```kotlin
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+fun main() \{
+    val llegados \= AtomicInteger()
+    val barrier \= CyclicBarrier(3) \{
+        println("En la barrera\: $\{llegados.get()\}")
+    \}
+    val hilos \= List(3) \{
+        thread \{
+            llegados.incrementAndGet()
+            barrier.await()
+        \}
+    \}
+    hilos.forEach \{ it.join() \}
+\}
+```{
+=En la barrera\: 3
+~En la barrera\: 0
+~En la barrera\: 1
+~En la barrera\: 2
+####La acción de la barrera se ejecuta cuando han llegado todos los hilos, y todos han incrementado antes de llamar a `await()`.
+}
+
+::t2-s4-18::[markdown]El catálogo de una tienda lo consultan miles de usuarios y se actualiza un par de veces al día. ¿Qué mecanismo encaja mejor?{
+=`ReadWriteLock`\: muchos lectores a la vez y un solo escritor
+~`synchronized`, para que los lectores entren de uno en uno
+~`@Volatile` en la lista de productos
+~`CyclicBarrier`, para que lectores y escritores se esperen
+####Dos hilos que solo leen no se estropean nada, así que no hace falta hacerlos esperar. Si las escrituras fueran frecuentes, no se ganaría nada frente a un lock normal.
+}
+
+::t2-s4-19::[markdown]Marca las afirmaciones correctas sobre un semáforo con N permisos\:{
+~%25%Deja entrar a N hilos a la vez
+~%25%No tiene propietario\: un hilo puede hacer `release()` sin haber hecho `acquire()`
+~%25%`acquire()` espera si no quedan permisos
+~%25%No protege por sí solo los datos que modifican los hilos
+~%-100%Garantiza que una variable compartida se actualice sin pérdidas
+####Si esos N hilos modifican una variable compartida, siguen necesitando sincronizarse entre sí.
+}
+
+::t2-s4-20::[markdown]Marca las cuatro condiciones de Coffman necesarias para que haya un deadlock\:{
+~%25%Exclusión mutua
+~%25%Retención y espera
+~%25%No apropiación
+~%25%Espera circular
+~%-100%Inanición
+####Basta con romper una sola de las cuatro condiciones para que el deadlock sea imposible. La inanición es un problema distinto\: el programa avanza, pero un hilo no consigue el recurso.
+}
+
+::t2-s4-21::[markdown]Marca las técnicas que previenen deadlocks\:{
+~%50%Adquirir siempre los locks en el mismo orden
+~%50%Usar `tryLock()` y soltar lo que se tiene si no se consigue el resto
+~%-100%Poner un `Thread.sleep()` más largo entre los dos locks
+~%-100%Crear más hilos para repartir la carga
+####El orden común rompe la espera circular; `tryLock()` rompe la retención y espera. Un `sleep()` solo cambia los tiempos y no elimina la posibilidad del interbloqueo.
+}
+
+::t2-s4-22::[markdown]Marca las ventajas de `ReentrantLock` sobre `synchronized`\:{
+~%33.33333%Permite intentar adquirir el lock sin bloquearse con `tryLock()`
+~%33.33333%Admite un tiempo máximo de espera al adquirirlo
+~%33.33333%Puede ser interrumpido mientras espera el lock
+~%-100%No hay que preocuparse de liberarlo manualmente en ningún caso
+####Con `lock()`/`unlock()` a mano hay que liberar en un `finally` (o usar `withLock`); `synchronized` libera siempre solo y es más sencillo si no se necesita nada de lo anterior.
+}
+
+::t2-s4-23::[markdown]Zona de código que accede a un recurso compartido y que no debe ejecutar más de un hilo a la vez. ¿Cómo se llama? (dos palabras){
+=sección crítica
+=seccion critica
+=región crítica
+=region critica
+=zona crítica
+####Por eso se sincroniza\: cuanto más corta sea la sección crítica, menos tiempo esperan los demás hilos.
+}
+
+::t2-s4-24::[markdown]Clase atómica de `java.util.concurrent.atomic` adecuada para un contador entero compartido (solo el nombre)\:{
+=AtomicInteger
+####Sus métodos, como `incrementAndGet()`, son atómicos sin necesidad de bloqueo explícito.
+}
+
+::t2-s4-25::[markdown]Método de `CountDownLatch` que bloquea al hilo hasta que la cuenta llega a cero (solo el nombre)\:{
+=await
+=await()
+####Cada tarea terminada llama a `countDown()`; los hilos que han llamado a `await()` continúan cuando la cuenta llega a cero.
+}
+
+::t2-s4-26::[markdown]Método de una `BlockingQueue` que saca un elemento y bloquea al consumidor si la cola está vacía (solo el nombre)\:{
+=take
+=take()
+####Su pareja es `put()`, que bloquea al productor si la cola está llena.
+}
+
+::t2-s4-27::[markdown]Un bloque `synchronized` libera el bloqueo automáticamente al salir, incluso si dentro se ha lanzado una excepción.{T
+####Por eso, con `synchronized`, no hay riesgo de olvidarse de liberar el bloqueo.
+}
+
+::t2-s4-28::[markdown]Marcar una variable `@Volatile` hace que `counter++` sea thread-safe.{F
+####`@Volatile` solo garantiza visibilidad, no atomicidad. Para incrementar hay que usar clases atómicas o sincronización.
+}
+
+::t2-s4-29::[markdown]Un `CountDownLatch` puede reutilizarse\: cuando llega a cero basta con volver a ponerlo en marcha.{F
+####Es de un solo uso. Para sincronizar fases repetidas se usa `CyclicBarrier`, que sí es reutilizable.
+}
